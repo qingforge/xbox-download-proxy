@@ -14,14 +14,14 @@ func TestAsync(t *testing.T) {
 	var calls atomic.Int32
 	done := make(chan struct{})
 	s.probe = func(context.Context) []sel.Candidate { calls.Add(1); <-done; return nil }
-	s.cached = ranking{Order: []string{"china-mobile", "china-telecom", "china-unicom"}, At: time.Now().Add(-2 * time.Minute)}
+	s.cached = ranking{Order: []string{"line-3", "line-1", "line-2"}, At: time.Now().Add(-2 * time.Minute)}
 	var wg sync.WaitGroup
 	for i := 0; i < 32; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			v, b, g := s.refresh()
-			if !b || v.Order[0] != "china-mobile" || g != 0 {
+			if !b || v.Order[0] != "line-3" || g != 0 {
 				t.Error(v, b, g)
 			}
 		}()
@@ -43,7 +43,7 @@ func TestAsync(t *testing.T) {
 
 func TestShare(t *testing.T) {
 	s := newRouter()
-	v := ranking{Order: names, Rates: map[string]float64{"china-telecom": 500, "china-unicom": 70, "china-mobile": 40}}
+	v := ranking{Order: names, Rates: map[string]float64{"line-1": 500, "line-2": 70, "line-3": 40}}
 	for i := 1; i <= 16; i++ {
 		w, _, n := s.take(v, nil)
 		if n != i || w == "" {
@@ -58,9 +58,9 @@ func TestShare(t *testing.T) {
 			t.Log(i, s.active)
 		}
 	}
-	s.fail("china-telecom")
-	w, _, _ := s.take(v, map[string]bool{"china-unicom": true})
-	if w != "china-mobile" {
+	s.fail("line-1")
+	w, _, _ := s.take(v, map[string]bool{"line-2": true})
+	if w != "line-3" {
 		t.Fatal(w)
 	}
 }

@@ -24,7 +24,7 @@ jobs:
         run: |
           go vet ./...
           go test -race -count=1 ./...
-          VERSION=v0.1.0 ./build.sh
+          VERSION=v0.2.0 ./build.sh
           python3 -B -m unittest discover -s tests
           python3 -B deploy/kit.py
           node tests/assistant.mjs

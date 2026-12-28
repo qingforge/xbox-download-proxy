@@ -15,7 +15,7 @@ func TestPick(t *testing.T) {
 		}
 		return c
 	}
-	telecom, unicom, m := mk("china-telecom", 200), mk("china-unicom", 350), mk("china-mobile", 250)
+	telecom, unicom, m := mk("line-1", 200), mk("line-2", 350), mk("line-3", 250)
 	old := now.Add(-6 * time.Minute)
 	check := func(name string, current Path, since time.Time, want Path, cs ...Candidate) {
 		t.Helper()
@@ -26,13 +26,13 @@ func TestPick(t *testing.T) {
 			}
 		})
 	}
-	check("unknown-wan", Path{}, old, telecom.Path, telecom, mk("other", 1000))
+	check("missing-line", Path{}, old, telecom.Path, telecom, mk("", 1000))
 	check("cold", Path{}, old, unicom.Path, telecom, unicom, m)
 	check("hold", telecom.Path, now, telecom.Path, telecom, unicom, m)
 	check("improvement", telecom.Path, old, unicom.Path, telecom, unicom, m)
-	check("relative", telecom.Path, old, telecom.Path, telecom, mk("china-unicom", 230))
-	check("absolute", telecom.Path, old, telecom.Path, mk("china-telecom", 10), mk("china-unicom", 25))
-	outlier := mk("china-telecom", 100)
+	check("relative", telecom.Path, old, telecom.Path, telecom, mk("line-2", 230))
+	check("absolute", telecom.Path, old, telecom.Path, mk("line-1", 10), mk("line-2", 25))
+	outlier := mk("line-1", 100)
 	outlier.Samples[2].Bytes *= 100
 	check("outlier", Path{}, old, m.Path, outlier, m)
 	for name, mutate := range map[string]func(*Candidate){
@@ -45,7 +45,7 @@ func TestPick(t *testing.T) {
 		"stale":          func(c *Candidate) { c.Samples[0].At = now.Add(-3 * time.Minute) },
 		"too-few":        func(c *Candidate) { c.Samples = c.Samples[1:] },
 	} {
-		bad := mk("china-unicom", 350)
+		bad := mk("line-2", 350)
 		mutate(&bad)
 		check(name, bad.Path, now, m.Path, telecom, bad, m)
 		check(name+"-fallback", bad.Path, now, Path{}, bad)

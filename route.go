@@ -2,13 +2,13 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -22,7 +22,7 @@ const (
 	benchHost = "assets1.xboxlive.cn"
 )
 
-var names = []string{"china-telecom", "china-unicom", "china-mobile"}
+var names []string
 
 func public(a netip.Addr) bool {
 	if !a.Is4() || !a.IsGlobalUnicast() || a.IsPrivate() {
@@ -128,6 +128,7 @@ type router struct {
 // fresh per-WAN DNS; benchmark addresses are diagnostic, never pinned for data.
 func (s *router) update(now time.Time, cs []sel.Candidate) {
 	v := ranking{At: now, Rates: map[string]float64{}}
+	cs = slices.DeleteFunc(slices.Clone(cs), func(c sel.Candidate) bool { return !slices.Contains(names, c.Path.WAN) })
 	for _, c := range cs {
 		d := sel.Pick(now, sel.Path{}, time.Time{}, []sel.Candidate{c})
 		if d.Mbps > 0 {
@@ -162,63 +163,60 @@ func (s *router) update(now time.Time, cs []sel.Candidate) {
 	fmt.Printf("Xbox Download Proxy benchmark Mbps=%v order=%v\n", v.Rates, v.Order)
 }
 
-// Three interleaved 2 MiB intervals per WAN, plus pilots, at most 24 MiB per demand window.
-// A reference-file outage must not prevent trying the requested object.
+// Each line has its own time budget. A slow connection must not starve
+// later connections. At most two 1 MiB pilots and three 2 MiB samples per line.
 func bench(ctx context.Context) []sel.Candidate {
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	cs := make([]sel.Candidate, 3)
+	cs := make([]sel.Candidate, len(names))
+	var wg sync.WaitGroup
 	for i, w := range names {
-		cs[i].Path.WAN = w
-		cs[i].Verified = true
-	}
-	var pilots sync.WaitGroup
-	for i, w := range names {
-		pilots.Add(1)
-		go func() { defer pilots.Done(); cs[i].Path.IP = pilot(ctx, w); cs[i].Verified = cs[i].Path.IP.IsValid() }()
-	}
-	pilots.Wait()
-	const size = 2 << 20
-	for r := 0; r < 3; r++ {
-		sig := ""
-		for j := 0; j < 3; j++ {
-			c := &cs[(j+r)%3]
-			if !c.Verified {
-				continue
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c := &cs[i]
+			c.Path = sel.Path{WAN: w, IP: pilot(ctx, w)}
+			if !c.Path.IP.IsValid() {
+				return
 			}
-			sub, stop := context.WithTimeout(ctx, 6*time.Second)
-			lo := r * size
-			rg := fmt.Sprintf("bytes=%d-%d", lo, lo+size-1)
-			start := time.Now()
-			resp, _, err := dialHTTP(sub, c.Path.WAN, benchHost, "GET", testPath, http.Header{"Range": {rg}}, c.Path.IP)
-			if err != nil {
-				stop()
-				c.Verified = false
-				continue
+			buf := make([]byte, block)
+			for r := 0; r < 3; r++ {
+				if ctx.Err() != nil {
+					return
+				}
+				sample, ok := measure(ctx, c.Path, 2*r*block, buf)
+				if !ok {
+					return
+				}
+				c.Samples = append(c.Samples, sample)
 			}
-			ok := validPartial(resp, rg)
-			h := sha256.New()
-			var n int64
-			if ok {
-				n, err = io.Copy(h, io.LimitReader(resp.Body, size+1))
-			}
-			resp.Body.Close()
-			stop()
-			if !ok || err != nil || n != size {
-				c.Verified = false
-				continue
-			}
-			total := strings.Split(resp.Header.Get("Content-Range"), "/")[1]
-			got := fmt.Sprintf("%s-%x", total, h.Sum(nil))
-			if sig == "" {
-				sig = got
-			} else if sig != got {
-				return nil
-			}
-			nodes.note(nodeKey{c.Path.WAN, benchHost, c.Path.IP}, n, time.Since(start), false)
 			c.Expires = time.Now().Add(100 * time.Second)
-			c.Samples = append(c.Samples, sel.Sample{At: time.Now(), Status: 206, RangeOK: true, SameObject: true, Bytes: n, Elapsed: time.Since(start)})
+			c.Verified = true
+		}()
+	}
+	wg.Wait()
+	return cs
+}
+
+func measure(ctx context.Context, path sel.Path, lo int, buf []byte) (sel.Sample, bool) {
+	sub, stop := context.WithTimeout(ctx, 6*time.Second)
+	defer stop()
+	rg := fmt.Sprintf("bytes=%d-%d", lo, lo+2*block-1)
+	start := time.Now()
+	resp, _, err := dialHTTP(sub, path.WAN, benchHost, "GET", testPath, http.Header{"Range": {rg}}, path.IP)
+	if err != nil {
+		return sel.Sample{}, false
+	}
+	defer resp.Body.Close()
+	if !validPartial(resp, rg) || !identity(resp) || !identify(resp, benchHost, testPath).pinned {
+		return sel.Sample{}, false
+	}
+	for j := 0; j < 2; j++ {
+		if _, err = io.ReadFull(resp.Body, buf); err != nil || !matches(int64(lo+j*block), buf) {
+			return sel.Sample{}, false
 		}
 	}
-	return cs
+	dt := time.Since(start)
+	nodes.note(nodeKey{path.WAN, benchHost, path.IP}, 2*block, dt, false)
+	return sel.Sample{At: time.Now(), Status: 206, RangeOK: true, SameObject: true, Bytes: 2 * block, Elapsed: dt}, true
 }

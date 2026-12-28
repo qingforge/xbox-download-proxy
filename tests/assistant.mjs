@@ -37,6 +37,30 @@ assert.equal(get("code").value,"");
 assert(get('copy').disabled);
 get("host").onclick();
 assert.match(get("code").value,/--host/);
-get("field-telecom").value=get("field-listen").value;get("field-telecom").oninput();
+function change(name,value){const input=get("field-"+name);input.value=value;input.oninput()}
+change("router","my-router");
+for(const mode of ["docker","host","ssh","winbox"]){
+ get(mode).onclick();
+ change("dashboard","0");
+ assert(!get("code").value.includes("DASHBOARD=1")&&!get("code").value.includes("--dashboard"));
+ change("dashboard","1");
+ assert(get("note").textContent.includes("/dashboard/"));
+ if(mode==="docker"){assert(get("code").value.includes("--dashboard"));continue}
+ for(const n of [0,1,2,3,4,8,0]){
+  change("count",String(n));
+  const cmd=get("code").value;
+  assert(cmd&&!cmd.includes("undefined"));
+  const list=Array.from({length:n},(_,i)=>"172.24.8."+(i+3)).join(",");
+  if(n)assert(cmd.includes(list));
+  if(mode==="ssh")assert.equal(cmd.includes("--sources "),n>0);
+  if(mode==="winbox"){
+   assert(cmd.includes("[:len $ips]!="+(n+1)));
+   assert.equal(cmd.includes("XBOX_DOWNLOAD_PROXY_SOURCES"),n>0);
+   assert(cmd.includes("XBOX_DOWNLOAD_PROXY_DASHBOARD"));
+  }else assert(cmd.includes("--dashboard"));
+ }
+}
+get("host").onclick();change("count","2");
+change("source1",get("field-listen").value);
 assert.equal(get("code").value,"");
 console.log("Offline assistant checks passed");

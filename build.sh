@@ -26,4 +26,4 @@ done
 (cd dist; for file in "xbox-download-proxy-$v-amd64.tar" "xbox-download-proxy-$v-arm64.tar"; do
   if command -v sha256sum >/dev/null; then sha256sum "$file"; else shasum -a 256 "$file"; fi
 done > SHA256SUMS)
-if [ "$v" = "v0.1.0" ]; then python3 -B deploy/render.py; fi
+if [ "$v" = "v0.2.0" ]; then python3 -B deploy/render.py; fi

@@ -17,7 +17,9 @@ func newRouter() *router {
 func (s *router) fail(wan string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.cool[wan] = time.Now().Add(20 * time.Second)
+	if len(names) > 1 {
+		s.cool[wan] = time.Now().Add(20 * time.Second)
+	}
 	delete(s.observed, wan)
 }
 

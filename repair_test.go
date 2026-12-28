@@ -21,6 +21,7 @@ func TestResume(t *testing.T) {
 	for _, scenario := range []string{"same", "wrong", "weak", "absent", "offset", "length", "encoding", "third", "ignored", "cancel"} {
 		t.Run(scenario, func(t *testing.T) {
 			s := fixture()
+			s.dashboard = newDashboard()
 			calls := 0
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -40,7 +41,7 @@ func TestResume(t *testing.T) {
 						cancel()
 					}
 				} else {
-					if wan == "china-telecom" || h.Get("Range") != fmt.Sprintf("bytes=%d-%d", block, end-1) || h.Get("If-Match") != tag {
+					if wan == "line-1" || h.Get("Range") != fmt.Sprintf("bytes=%d-%d", block, end-1) || h.Get("If-Match") != tag {
 						t.Fatal("bad retry", wan, h)
 					}
 					start = block
@@ -73,6 +74,14 @@ func TestResume(t *testing.T) {
 			var crash any
 			func() { defer func() { crash = recover() }(); s.ServeHTTP(w, r) }()
 			if scenario == "same" || scenario == "third" {
+				snapshot := s.status()
+				var sent uint64
+				for _, l := range snapshot.Lines {
+					sent += l.Sent
+				}
+				if snapshot.Handovers != 1 || sent != end || snapshot.Lines[0].Sent != block {
+					t.Fatal("dashboard counted uncommitted data", snapshot)
+				}
 				if crash != nil || !bytes.Equal(w.Body.Bytes(), data) {
 					t.Fatal("not recovered", crash, w.Body.Len())
 				}
@@ -94,20 +103,20 @@ func TestNodePriority(t *testing.T) {
 	a := netip.MustParseAddr("1.1.1.1")
 	b := netip.MustParseAddr("8.8.8.8")
 	tb := nodeTable{entries: map[nodeKey]state{}}
-	k := nodeKey{"china-telecom", benchHost, b}
+	k := nodeKey{"line-1", benchHost, b}
 	tb.note(k, block, 100*time.Millisecond, false)
 	v := []netip.Addr{a, b}
-	tb.rank("china-telecom", benchHost, v)
+	tb.rank("line-1", benchHost, v)
 	if v[0] != b {
 		t.Fatal(v)
 	}
 	tb.note(k, 0, 0, true)
-	tb.rank("china-telecom", benchHost, v)
+	tb.rank("line-1", benchHost, v)
 	if v[0] != a {
 		t.Fatal(v)
 	}
 	tb.note(k, block, time.Millisecond, false)
-	tb.rank("china-unicom", benchHost, v)
+	tb.rank("line-2", benchHost, v)
 	if v[0] != a {
 		t.Fatal("cross WAN")
 	}

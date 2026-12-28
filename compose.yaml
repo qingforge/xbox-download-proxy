@@ -1,7 +1,7 @@
 name: xbox-download-proxy
 services:
   proxy:
-    image: ${XBOX_DOWNLOAD_PROXY_IMAGE:-ghcr.io/qingforge/xbox-download-proxy:v0.1.0}
+    image: ${XBOX_DOWNLOAD_PROXY_IMAGE:-ghcr.io/qingforge/xbox-download-proxy:v0.2.0}
     read_only: true
     user: "65534:65534"
     cap_drop: [ALL]
@@ -9,6 +9,7 @@ services:
     mem_limit: 256m
     pids_limit: 128
     environment:
+      XBOX_DOWNLOAD_PROXY_DASHBOARD: "${XBOX_DOWNLOAD_PROXY_DASHBOARD:-0}"
       XBOX_DOWNLOAD_PROXY_LISTEN: "172.29.238.2:18080"
       XBOX_DOWNLOAD_PROXY_CLIENT: "172.29.238.1"
       XBOX_DOWNLOAD_PROXY_ENCRYPTED_LOOKUP_FALLBACK: "${XBOX_DOWNLOAD_PROXY_ENCRYPTED_LOOKUP_FALLBACK:-1}"

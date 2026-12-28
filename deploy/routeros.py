@@ -13,7 +13,7 @@ import tempfile
 import time
 import urllib.request
 
-VERSION = "v0.1.0"
+VERSION = "v0.2.0"
 BASE = "https://github.com/qingforge/xbox-download-proxy/releases/download/" + VERSION + "/"
 ARCH = {"x86_64": "amd64", "arm64": "arm64"}
 PRIVATE = tuple(map(ipaddress.ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
@@ -32,11 +32,13 @@ def validate(args):
     for value in (args.name, args.veth, args.disk):
         require(re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,30}", value), "Unsafe RouterOS name")
     require(1024 <= args.port <= 65535, "Invalid HTTP port")
-    ips = [args.listen, args.client] + args.sources.split(",")
-    require(len(ips) == 5 and len(set(ips)) == 5, "Five distinct IPv4 addresses required")
+    sources = [ip.strip() for ip in args.sources.split(",")] if args.sources else []
+    ips = [args.listen, args.client] + sources
+    require(len(sources) <= 8 and len(set(ips)) == len(ips), "Use distinct addresses with at most eight sources")
     for text in ips:
         ip = ipaddress.IPv4Address(text)
         require(any(ip in subnet for subnet in PRIVATE), "Use RFC 1918 addresses")
+    return sources
 
 
 def archive_info(folder, arch):
@@ -87,7 +89,7 @@ class SSH:
 
 
 def install(args, connection, folder):
-    validate(args)
+    sources = validate(args)
     run = connection.run
     name, veth = args.name, args.veth
     env = name + "-env"
@@ -103,7 +105,7 @@ def install(args, connection, folder):
             "Dedicated enabled VETH required")
     addresses = run(f':put [/interface veth get [find where name="{veth}"] address]')
     local = {str(ipaddress.ip_interface(item.strip()).ip) for item in re.split("[,;]", addresses)}
-    require(local == set([args.listen] + args.sources.split(",")), "VETH IP set mismatch")
+    require(local == {args.listen, *sources}, "VETH IP set mismatch")
     require(run(f'/container print count-only where interface="{veth}"') == "0",
             "VETH belongs to another container")
     require(run(f'/container print count-only where name="{name}"') == "0", "Name already in use")
@@ -114,8 +116,11 @@ def install(args, connection, folder):
     if not args.dist:
         fetch(folder, arch)
     path, image_id = archive_info(folder, arch)
-    values = {"XBOX_DOWNLOAD_PROXY_LISTEN": f"{args.listen}:{args.port}", "XBOX_DOWNLOAD_PROXY_CLIENT": args.client,
-              "XBOX_DOWNLOAD_PROXY_SOURCES": args.sources}
+    values = {"XBOX_DOWNLOAD_PROXY_LISTEN": f"{args.listen}:{args.port}", "XBOX_DOWNLOAD_PROXY_CLIENT": args.client}
+    if sources:
+        values["XBOX_DOWNLOAD_PROXY_SOURCES"] = ",".join(sources)
+    if args.dashboard:
+        values["XBOX_DOWNLOAD_PROXY_DASHBOARD"] = "1"
     print("Verified", arch, image_id, "target", name, veth, "root", root)
     if not args.apply:
         print("Preflight only. Pass --apply to upload and start.")
@@ -144,6 +149,8 @@ def install(args, connection, folder):
     require(run(f'/container print count-only where name="{name}" and running=yes') == "1",
             "Container did not stay running")
     print("Running. Test the explicit proxy at", values["XBOX_DOWNLOAD_PROXY_LISTEN"], "from your allowed client.")
+    if args.dashboard:
+        print("Dashboard: http://" + values["XBOX_DOWNLOAD_PROXY_LISTEN"] + "/dashboard/")
 
 
 def main():
@@ -155,7 +162,8 @@ def main():
     p.add_argument("--listen", required=True)
     p.add_argument("--client", required=True)
     p.add_argument("--port", default=18080, type=int)
-    p.add_argument("--sources", required=True, help="china-telecom,china-unicom,china-mobile source IPs")
+    p.add_argument("--sources", default="", help="One to eight comma-separated local source addresses. Omit for default route.")
+    p.add_argument("--dashboard", action="store_true", help="Enable the read-only dashboard for the allowed client")
     p.add_argument("--dist", type=Path, help="Use local archive and checksums")
     p.add_argument("--apply", action="store_true", help="Upload, import and start after checks")
     args = p.parse_args()

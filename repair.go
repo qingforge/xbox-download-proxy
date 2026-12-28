@@ -137,7 +137,7 @@ func (s *server) pump(dst *streamWriter, r *http.Request, host string, res *http
 				finish("done")
 				return nil
 			}
-			if !watch.slow(int64(len(b)), dt) || slowUsed || v.end-off < 2*block {
+			if len(names) == 1 || !watch.slow(int64(len(b)), dt) || slowUsed || v.end-off < 2*block {
 				continue
 			}
 			reason = "slow"
@@ -190,6 +190,10 @@ func (s *server) pump(dst *streamWriter, r *http.Request, host string, res *http
 			res.Body.Close()
 			finish(reason)
 			*held = wan
+			if s.dashboard != nil {
+				dst.sent = s.dashboard.sent[wan]
+				s.dashboard.handovers.Add(1)
+			}
 			begin = off
 			res = alt
 			ip = addr

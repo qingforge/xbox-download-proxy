@@ -1,6 +1,6 @@
 # Xbox Download Proxy
 
-An explicit HTTP download proxy for selected public Xbox download servers. It can run with one default route or three independently source-routed IPv4 paths. The three-path scheduler uses recent measurements, active requests and short node penalties. [中文文档](README.md)
+An explicit HTTP download proxy for selected public Xbox download servers. It can run with the default route or one to eight source-routed IPv4 paths. The scheduler uses recent measurements, active requests and short node penalties. [中文文档](README.md)
 
 This experimental project does not change DNS, policy routes or device settings. It rejects CONNECT, credentials, cookies, non-allowlisted domains and multiple ranges. HTTP cannot authenticate the origin. Never use this service as a replacement for publisher signature checks.
 
@@ -12,7 +12,7 @@ Source is available under the [MIT + NO CLAUDE License, version 1.0](LICENSE). C
 
 ## Local Docker preview
 
-For the offline kit, unzip the [installation archive](https://github.com/qingforge/xbox-download-proxy/releases/download/v0.1.0/xbox-download-proxy-v0.1.0-kit.zip) and run `./deploy/install.sh --offline` inside xbox-download-proxy/ with Docker Compose. The kit includes both images and dist/deploy.html.
+For the offline kit, unzip the [installation archive](https://github.com/qingforge/xbox-download-proxy/releases/download/v0.2.0/xbox-download-proxy-v0.2.0-kit.zip) and run `./deploy/install.sh --offline` inside xbox-download-proxy/ with Docker Compose. The kit includes both images and dist/deploy.html.
 
 To build from source with Docker Compose and Go 1.23+ installed, run
 
@@ -31,11 +31,17 @@ curl -fsS --noproxy '' -x http://127.0.0.1:18080 -r 0-1048575 \
 
 Expect 206 and a 1 MiB response. The initial path is visible in Xbox-Download-Proxy-Connection. Xbox-Download-Proxy-Server is the initial node.
 
-## Three internet connections
+## Optional dashboard
 
-Configure one listener and three distinct source IPv4 addresses before starting the service. Confirm each source uses its designated connection for both DNS and HTTP. Enforce egress isolation, NAT and source restrictions in your network. The client IP must match the TCP peer. The proxy never configures those prerequisites.
+Add `--dashboard` to the Docker or RouterOS installer, or set `XBOX_DOWNLOAD_PROXY_DASHBOARD=1`. It is off by default. Open [the dashboard](http://127.0.0.1:18080/dashboard/) on the allowed client, substituting the actual listener address and port. The read-only page and `/dashboard/status` share the proxy port and client restriction. Keep this unencrypted listener private.
 
-For Linux host networking, use:
+The browser samples delivered bytes every two seconds. The one-minute chart excludes benchmark traffic. Totals reset on restart. Viewing the dashboard does not initiate probes. Pausing updates leaves downloads running.
+
+## Single and multiple connections
+
+Set the listener and client addresses. Omit XBOX_DOWNLOAD_PROXY_SOURCES for the default route. A single source binds both name resolution and downloads without cross-line probes. Two to eight comma-separated source addresses enable dynamic scheduling and failover. All addresses must be distinct. Confirm each source uses its designated connection for both DNS and HTTP. Enforce egress isolation, NAT and source restrictions in your network. The client IP must match the TCP peer. The proxy never configures those prerequisites.
+
+Example with three Linux source routes
 
 ```sh
 export XBOX_DOWNLOAD_PROXY_LISTEN=172.24.8.2:18080 XBOX_DOWNLOAD_PROXY_CLIENT=192.168.50.17
@@ -43,9 +49,9 @@ export XBOX_DOWNLOAD_PROXY_SOURCES=172.24.8.3,172.24.8.4,172.24.8.5
 ./deploy/install.sh --host --build
 ```
 
-The source order is china-telecom, china-unicom, china-mobile. Three-connection mode binds both lookups and data requests to these addresses. A demand-triggered benchmark may read up to 24 MiB of additional public data per 90-second window. Transfers over 8 MiB can resume single HTTP ranges across connections if strong entity tags and the complete range metadata agree. An embedded reference manifest applies only to the known public benchmark. The code never combines arbitrary unverified objects.
+Existing three-address configurations still work. Response headers and logs now use line-1 through line-8 in configuration order. Multi-line probes can read up to 8 MiB per connection per 90-second window. Transfers over 8 MiB can resume single HTTP ranges across connections if strong entity tags and the complete range metadata agree. An embedded reference manifest applies only to the known public benchmark. The code never combines arbitrary unverified objects.
 
-For RouterOS prepare the Container package, device mode, storage and an unused dedicated virtual Ethernet interface with exactly four addresses. Use a verified host key and OpenSSH public-key authentication. From the local project, run this preflight with your own addresses:
+For RouterOS prepare the Container package, device mode, storage and an unused dedicated virtual Ethernet interface with one listener address plus one address per specified source. Use a verified host key and OpenSSH public-key authentication. From the local project, run this preflight with your own addresses.
 
 ```sh
 python3 deploy/routeros.py --router my-router --disk disk1 --veth veth-xbox-download-proxy \

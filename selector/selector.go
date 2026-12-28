@@ -11,7 +11,7 @@ import (
 )
 
 type Path struct {
-	WAN string // china-telecom, china-unicom, china-mobile
+	WAN string // identifier of a configured connection
 	IP  netip.Addr
 }
 
@@ -42,9 +42,7 @@ func score(now time.Time, c Candidate) (float64, bool) {
 	if !c.Verified || !now.Before(c.Expires) || !c.Path.IP.Is4() || len(c.Samples) < 3 {
 		return 0, false
 	}
-	switch c.Path.WAN {
-	case "china-telecom", "china-unicom", "china-mobile":
-	default:
+	if c.Path.WAN == "" {
 		return 0, false
 	}
 	var rates [3]float64

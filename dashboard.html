@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>线路监测 · Xbox Download Proxy</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f5;color:#152e31;font:15px/1.5 system-ui,"PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+header{background:white;border-bottom:1px solid #dce5e2}
+nav,main{width:min(1060px,92%);margin:auto}nav,.row,.heading,.key{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+nav{min-height:72px;padding:12px 0}nav b{font-size:18px;letter-spacing:-.6px}
+.logo{background:#10574d;color:#a6facf;border-radius:10px;padding:6px;width:37px;height:37px}
+.grow{margin-left:auto}.row,.heading{justify-content:space-between}
+small,footer,.muted{color:#546d70;font-size:13px}
+h1{font-size:29px;line-height:1.3;margin:0 0 5px;letter-spacing:-1px}h2{margin:0;font-size:18px}
+.heading{margin:34px 0 21px}button{font:inherit;font-size:14px;padding:8px 15px;border-radius:9px;cursor:pointer;color:#154940;border:1px solid #cddbd7;background:white}
+button:hover{background:#e5f5ec}.status{background:#e5f6ed;color:#0b6747;border-radius:20px;padding:5px 12px;font-size:13px}.status:before{content:"";display:inline-block;margin-right:7px;border-radius:50%;background:currentColor;width:7px;height:7px}.off{background:#f9edd6;color:#935023}
+section{background:white;border:1px solid #dce5e2;border-radius:17px;overflow:hidden;margin-bottom:19px}
+.summary{display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr;padding:24px 0}
+.summary div{padding:0 25px;border-left:1px solid #e3ebe9}.summary div:first-child{border:none}
+strong{display:block;font-size:31px;letter-spacing:-1px;line-height:1.3;margin-top:6px}strong span{font-size:14px;font-weight:500;letter-spacing:0}
+.chart{padding:24px 26px;background:#0b3737;color:white;border:none}.chart small{color:#b9d7d2}.chart strong{font-size:40px;color:#a2f5c8}
+#plot{width:100%;height:165px;display:block;margin:15px 0 5px}
+.table{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:right;font-size:14px}
+th,td{padding:15px 21px;border-top:1px solid #e5ecea}th{font-size:13px;color:#546d70;background:#f8faf9;font-weight:500}
+th:first-child,td:first-child{text-align:left}td:first-child{font-weight:600}td:nth-child(3){color:#08765d;font-weight:600}
+.tabletitle{padding:19px 22px}footer{padding:0 0 32px}a{color:#175f55}
+@media(max-width:700px){.summary{grid-template-columns:1fr 1fr;row-gap:20px}.summary div:nth-child(3){border:none}.summary div{padding:0 17px}strong{font-size:25px}.chart{padding:20px}nav{gap:7px}nav b{font-size:16px}#version{display:none}th,td{padding:13px}.heading{margin-top:22px}h1{font-size:25px}}
+</style></head><body>
+<header><nav><svg class="logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v6l8 7 8-7V4M12 3v14M4 21h16"/></svg><b>Xbox Download Proxy</b><small id="version"></small><span class="grow status off" role="status" id="state">连接中</span></nav></header>
+<main>
+<div class="heading"><div><h1>线路监测</h1><div class="muted" id="mode">正在读取代理状态</div></div><div class="key"><small id="stamp"></small><button id="pause">暂停刷新</button></div></div>
+<section class="summary">
+<div><small>已发送数据</small><strong id="sent">—</strong></div>
+<div><small>处理中</small><strong id="active">—</strong></div>
+<div><small>排队中</small><strong id="queued">—</strong></div>
+<div><small>分段切换次数</small><strong id="moves">—</strong></div>
+</section>
+<section class="chart"><div class="row"><h2>实时下载速率</h2><small>最近 60 秒 · 每 2 秒更新</small></div>
+<strong><b id="rate">—</b> <span>兆比特 / 秒</span></strong>
+<svg id="plot" viewBox="0 0 960 165" preserveAspectRatio="none" role="img" aria-label="最近一分钟发送速率变化">
+<defs><linearGradient id="wash" x2="0" y2="1"><stop stop-color="#69ecac" stop-opacity=".35"/><stop offset="1" stop-color="#69ecac" stop-opacity=".02"/></linearGradient></defs>
+<path d="M0 5H960M0 54H960M0 103H960M0 153H960" stroke="#305655" stroke-dasharray="4 5"/>
+<path id="area" fill="url(#wash)"/><path id="curve" stroke="#8defbd" stroke-width="3" fill="none" vector-effect="non-scaling-stroke"/></svg>
+<div class="row"><small>60 秒前</small><small id="peak"></small><small>现在</small></div></section>
+<section><div class="row tabletitle"><h2>各线路状态</h2><small id="probe"></small></div>
+<div class="table"><table><thead><tr><th>出口</th><th>状态</th><th>实时速率</th><th>最近测速</th><th>在途请求</th><th>已发送数据</th></tr></thead><tbody id="lines"></tbody></table></div></section>
+<footer>只读视图 · 速率按代理发往客户端的响应正文计算，不含后台测速。观察页面不会触发下载。<br>参考项目为 <a href="https://github.com/skydevil88/XboxDownload" target="_blank" rel="noreferrer">skydevil88 的 Xbox下载助手</a>。</footer>
+</main>
+<script>
+const el=id=>document.getElementById(id),text=(id,value)=>el(id).textContent=value;
+let last=null,historyPoints=[],paused=false,timer,request;
+function amount(n){
+ let u=0;while(n>=1024&&u<4){n/=1024;u++}
+ return n.toFixed(u?2:0)+" "+["字节","KiB","MiB","GiB","TiB"][u];
+}
+function state(s,off){text("state",s);el("state").classList.toggle("off",off)}
+function plot(time,rate){
+ if(rate!==null)historyPoints.push([time,rate]);
+ historyPoints=historyPoints.filter(p=>p[0]>=time-60);
+ const peak=Math.max(0,...historyPoints.map(p=>p[1]));
+ const path=historyPoints.map(([t,v],i)=>(i?"L":"M")+(960-(time-t)*16)+" "+(153-v/Math.max(peak,1)*145)).join(" ");
+ el("curve").setAttribute("d",path);
+ el("area").setAttribute("d",path?path+" L960 153 L"+(960-(time-historyPoints[0][0])*16)+" 153 Z":"");
+ text("peak",path?"峰值 "+peak.toFixed(2)+" 兆比特 / 秒":"等待采样");
+}
+function render(d){
+ const delta=last?d.Uptime-last.Uptime:0;
+ if(delta<=0||delta>6||last.Lines.length!==d.Lines.length||d.Lines.some((l,i)=>l.Sent<last.Lines[i].Sent)){last=null;historyPoints=[]}
+ const count=d.Lines.length;
+ text("mode",(count===1?"单线模式":count+" 条线路 · 动态择优")+" · 已运行 "+Math.floor(d.Uptime/3600)+" 小时 "+Math.floor(d.Uptime%3600/60)+" 分钟");
+ text("version",d.Version);text("active",d.Active);text("queued",d.Queued);text("moves",d.Handovers);
+ text("probe",count===1?"单线无需跨线测速":d.Measuring?"后台测速中":"按下载需求测速");
+ const rows=el("lines");rows.replaceChildren();
+ let sent=0,rate=0;
+ d.Lines.forEach((l,i)=>{
+  sent+=l.Sent;
+  const speed=last?(l.Sent-last.Lines[i].Sent)*8e-6/delta:0;
+  rate+=speed;
+  const tr=document.createElement("tr");
+  for(const value of [l.Name==="direct"?"默认出口":"线路 "+(i+1),l.Cooldown?"冷却 "+l.Cooldown+" 秒":l.Active?"传输中":"空闲",last?speed.toFixed(2)+" Mbps":"—",l.Benchmark?l.Benchmark.toFixed(2)+" Mbps":"—",l.Active,amount(l.Sent)]){
+   const td=document.createElement("td");td.textContent=value;tr.append(td)
+  }rows.append(tr)
+ });
+ text("sent",amount(sent));text("rate",last?rate.toFixed(2):"—");plot(d.Uptime,last?rate:null);
+ text("stamp",new Date().toLocaleTimeString("zh-CN")+" 更新");last=d;state("已连接",false)
+}
+async function refresh(){
+ const active=request=new AbortController(),stop=setTimeout(()=>active.abort(),4500);
+ try{
+  const r=await fetch("/dashboard/status",{signal:active.signal,cache:"no-store",credentials:"omit"});
+  if(!r.ok)throw Error();
+  const d=await r.json();if(!paused&&request===active)render(d)
+ }catch{if(!paused&&request===active){state("连接中断",true);text("stamp","显示上次采样 · 自动重试");last=null}}
+ finally{clearTimeout(stop);if(!paused&&request===active)timer=setTimeout(refresh,2000)}
+}
+el("pause").onclick=()=>{
+ paused=!paused;clearTimeout(timer);request?.abort();last=null;
+ text("pause",paused?"恢复刷新":"暂停刷新");
+ if(paused)state("已暂停",true);else refresh()
+};
+refresh();
+</script></body></html>

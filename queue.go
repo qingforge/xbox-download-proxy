@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -65,6 +66,7 @@ type streamWriter struct {
 	rc     *http.ResponseController
 	last   time.Time
 	failed bool
+	sent   *atomic.Uint64
 }
 
 func (w *streamWriter) Write(p []byte) (int, error) {
@@ -73,6 +75,9 @@ func (w *streamWriter) Write(p []byte) (int, error) {
 		_ = w.rc.SetWriteDeadline(w.last.Add(15 * time.Second))
 	}
 	n, err := w.ResponseWriter.Write(p)
+	if w.sent != nil {
+		w.sent.Add(uint64(n))
+	}
 	if err != nil || n != len(p) {
 		w.failed = true
 		if err == nil {

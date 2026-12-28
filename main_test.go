@@ -12,9 +12,11 @@ import (
 	"time"
 )
 
+func init() { names = []string{"line-1", "line-2", "line-3"} }
+
 func fixture() *server {
 	routes := newRouter()
-	routes.cached = ranking{Order: []string{"china-telecom", "china-mobile", "china-unicom"}, At: time.Now()}
+	routes.cached = ranking{Order: []string{"line-1", "line-3", "line-2"}, At: time.Now()}
 	return &server{routes: routes, slots: gate{capacity: 16, maxWait: 32}, buffered: gate{capacity: 8, maxWait: 16}, open: func(_ context.Context, wan, host, method, uri string, h http.Header) (*http.Response, netip.Addr, error) {
 		b := bytes.Repeat([]byte{wan[1]}, 131072)
 		return &http.Response{StatusCode: 206, Header: http.Header{"Content-Range": {"bytes 0-131071/309714493"}}, ContentLength: int64(len(b)), Body: io.NopCloser(bytes.NewReader(b))}, netip.MustParseAddr("192.0.2.4"), nil
@@ -32,20 +34,20 @@ func TestNaturalFailureAndRecovery(t *testing.T) {
 	s := fixture()
 	o := s.open
 	s.open = func(ctx context.Context, wan, host, method, uri string, h http.Header) (*http.Response, netip.Addr, error) {
-		if wan == "china-telecom" {
+		if wan == "line-1" {
 			return nil, netip.Addr{}, errors.New("timeout")
 		}
 		return o(ctx, wan, host, method, uri, h)
 	}
-	if get(s, benchHost).Header().Get("Xbox-Download-Proxy-Connection") != "china-mobile" {
+	if get(s, benchHost).Header().Get("Xbox-Download-Proxy-Connection") != "line-3" {
 		t.Fatal("failure")
 	}
 	s.open = o
-	if get(s, benchHost).Header().Get("Xbox-Download-Proxy-Connection") != "china-mobile" {
+	if get(s, benchHost).Header().Get("Xbox-Download-Proxy-Connection") != "line-3" {
 		t.Fatal("hold-down")
 	}
-	s.routes.cool["china-telecom"] = time.Now().Add(-time.Second)
-	if get(s, benchHost).Header().Get("Xbox-Download-Proxy-Connection") != "china-telecom" {
+	s.routes.cool["line-1"] = time.Now().Add(-time.Second)
+	if get(s, benchHost).Header().Get("Xbox-Download-Proxy-Connection") != "line-1" {
 		t.Fatal("recovery")
 	}
 }

@@ -14,7 +14,8 @@ func TestReadConfig(t *testing.T) {
 	for k, vals := range map[string][]string{
 		"XBOX_DOWNLOAD_PROXY_LISTEN":    {"0.0.0.0:8080", "172.22.0.2:80", "[::]:8080"},
 		"XBOX_DOWNLOAD_PROXY_CLIENT":    {"", "0.0.0.0", "*", "192.168.0.1/24", "1.1.1.1"},
-		"XBOX_DOWNLOAD_PROXY_SOURCES":   {"172.22.0.3", "172.22.0.2,172.22.0.3,172.22.0.4", "172.22.0.3,172.22.0.4,172.22.0.3"},
+		"XBOX_DOWNLOAD_PROXY_SOURCES":   {"172.22.0.3,", "172.22.0.2,172.22.0.3,172.22.0.4", "172.22.0.3,172.22.0.4,172.22.0.3"},
+		"XBOX_DOWNLOAD_PROXY_DASHBOARD": {"yes", "2"},
 		"XBOX_DOWNLOAD_PROXY_RESOLVERS": {"127.0.0.1,1.1.1.1", "1.1.1.1,1.1.1.1"},
 	} {
 		old := e[k]

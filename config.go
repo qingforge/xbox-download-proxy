@@ -17,11 +17,14 @@ var (
 	resolvers       = []string{"223.5.5.5:53", "119.29.29.29:53"}
 )
 
+const maxLines = 8
+
 type config struct {
-	bind    netip.AddrPort
-	client  netip.Addr
-	sources []netip.Addr
-	dns     []string
+	dashboard bool
+	bind      netip.AddrPort
+	client    netip.Addr
+	sources   []netip.Addr
+	dns       []string
 }
 
 func readConfig(get func(string) string) (config, error) {
@@ -31,6 +34,13 @@ func readConfig(get func(string) string) (config, error) {
 	valid := func(a netip.Addr) bool { return a.Is4() && (a.IsPrivate() || a.IsLoopback()) }
 	if !valid(c.bind.Addr()) || c.bind.Port() < 1024 || !valid(c.client) {
 		return c, fmt.Errorf("XBOX_DOWNLOAD_PROXY_LISTEN must be private IPv4:port (>=1024) and XBOX_DOWNLOAD_PROXY_CLIENT a single private IPv4 address")
+	}
+	switch get("XBOX_DOWNLOAD_PROXY_DASHBOARD") {
+	case "", "0":
+	case "1":
+		c.dashboard = true
+	default:
+		return c, fmt.Errorf("XBOX_DOWNLOAD_PROXY_DASHBOARD must be 0 or 1")
 	}
 	raw := get("XBOX_DOWNLOAD_PROXY_SOURCES")
 	if raw != "" {
@@ -43,8 +53,8 @@ func readConfig(get func(string) string) (config, error) {
 			c.sources = append(c.sources, a)
 			seen[a] = true
 		}
-		if len(c.sources) != 3 {
-			return c, fmt.Errorf("XBOX_DOWNLOAD_PROXY_SOURCES requires three distinct private IPv4 addresses")
+		if len(c.sources) > maxLines {
+			return c, fmt.Errorf("XBOX_DOWNLOAD_PROXY_SOURCES accepts up to %d source addresses", maxLines)
 		}
 	}
 	if raw := get("XBOX_DOWNLOAD_PROXY_RESOLVERS"); raw != "" {
@@ -87,14 +97,22 @@ func configure() error {
 	if len(c.dns) != 0 {
 		resolvers = c.dns
 	}
-	if len(c.sources) == 0 {
-		fallbackEnabled = os.Getenv("XBOX_DOWNLOAD_PROXY_ENCRYPTED_LOOKUP_FALLBACK") == "1"
-		names = []string{"direct"}
-		source["direct"] = "0.0.0.0"
-	} else {
-		for i, w := range names {
-			source[w] = c.sources[i].String()
-		}
-	}
+	names, source = bindings(c.sources)
+	fallbackEnabled = len(c.sources) == 0 && os.Getenv("XBOX_DOWNLOAD_PROXY_ENCRYPTED_LOOKUP_FALLBACK") == "1"
+	dashboardEnabled = c.dashboard
 	return nil
+}
+
+// A supplied address always means explicit binding, even with one line.
+func bindings(addrs []netip.Addr) ([]string, map[string]string) {
+	if len(addrs) == 0 {
+		return []string{"direct"}, map[string]string{"direct": "0.0.0.0"}
+	}
+	ids := make([]string, len(addrs))
+	addresses := make(map[string]string, len(addrs))
+	for i, addr := range addrs {
+		ids[i] = fmt.Sprintf("line-%d", i+1)
+		addresses[ids[i]] = addr.String()
+	}
+	return ids, addresses
 }

@@ -33,10 +33,10 @@ a{color:#006a60}pre{white-space:pre-wrap;overflow-wrap:anywhere}details{margin-t
 </style>
 <main>
 <header><span class="logo">Xbox Download Proxy</span><strong id="version"></strong><small>离线工具 · 不上传配置</small></header>
-<h1>部署 Xbox 三线择优下载代理</h1>
+<h1>部署 Xbox 单线与多线下载代理</h1>
 <p>使用显式 HTTP 代理。工具只生成命令，保留现有域名解析、转发和路由配置。</p>
 <nav id="modes" aria-label="部署方式">
-<button id="docker">Docker 本机体验</button><button id="host">Linux 三线</button><button id="ssh">RouterOS · SSH</button><button id="winbox">RouterOS · WinBox</button>
+<button id="docker">Docker 本机体验</button><button id="host">Linux 单线与多线</button><button id="ssh">RouterOS · SSH</button><button id="winbox">RouterOS · WinBox</button>
 </nav>
 <section>
 <p id="help"></p>
@@ -58,15 +58,16 @@ const q=s=>document.getElementById(s);
 q("version").textContent=build.version;
 const state={
  port:"18080",router:"my-router",disk:"disk1",veth:"veth-xbox-download-proxy",arch:"amd64",
- client:"192.168.50.17",listen:"172.24.8.2",telecom:"172.24.8.3",unicom:"172.24.8.4",mobile:"172.24.8.5"
+ client:"192.168.50.17",listen:"172.24.8.2",count:"0",dashboard:"0"
 };
-const labels={port:"监听端口",router:"SSH 主机别名或 user@host",disk:"存储目录",veth:"空闲专用虚拟以太网接口",arch:"处理器架构",client:"允许的客户端 IPv4",listen:"代理监听 IPv4",telecom:"出口一 · 中国电信",unicom:"出口二 · 中国联通",mobile:"出口三 · 中国移动"};
-const common=["listen","client","port","telecom","unicom","mobile"];
+const labels={port:"监听端口",router:"SSH 主机别名或 user@host",disk:"存储目录",veth:"空闲专用虚拟以太网接口",arch:"处理器架构",client:"允许的客户端 IPv4",listen:"代理监听 IPv4",count:"出口模式",dashboard:"网页监测"};
+for(let n=1;n<=8;n++){state["source"+n]="172.24.8."+(2+n);labels["source"+n]="线路 "+n+" · 源地址"}
+const common=["listen","client","port","count","dashboard"];
 const modes={
- docker:[["port"],"在项目根目录运行。默认仅本机回环地址可访问，使用系统默认出口。请将镜像 tar 和 SHA256SUMS 放入 dist 目录。"],
- host:[common,"适用于已配置四个本机地址和三条源策略路由的 Linux。请先用防火墙限制来源。在项目根目录运行，离线镜像和 SHA256SUMS 须放入 dist 目录。"],
+ docker:[["port","dashboard"],"在项目根目录运行。默认仅本机回环地址可访问，使用系统默认出口。请将镜像 tar 和 SHA256SUMS 放入 dist 目录。"],
+ host:[common,"使用 Linux 主机网络。每个指定源地址需要配置独立出口策略。请先用防火墙限制来源。在项目根目录运行，离线镜像和 SHA256SUMS 须放入 dist 目录。"],
  ssh:[["router","disk","veth",...common],"已启用 Container、SSH 密钥、SFTP 并核实主机指纹后，在项目根目录运行。使用 dist 中的镜像和校验文件。先删除 --apply 可仅做预检。"],
- winbox:[["arch","disk","veth",...common],"适用于已启用 Container、已配置专用虚拟以太网接口 和源选路的 RouterOS。先把下方同版本镜像上传至所选目录，核对文件校验值，再将命令粘贴到 WinBox 终端。"]
+ winbox:[["arch","disk","veth",...common],"适用于已启用 Container、已配置专用虚拟以太网接口和相应选路的 RouterOS。先把下方同版本镜像上传至所选目录，核对文件校验值，再将命令粘贴到 WinBox 终端。"]
 };
 function privateIP(s){
  let p=s.split(".");
@@ -79,18 +80,22 @@ function choose(id){
  for(let b of q("modes").children)b.setAttribute("aria-pressed",String(b.id===id));
  q("help").textContent=modes[id][1];
  q("fields").replaceChildren();
- for(const key of modes[id][0]){
+ const fields=[...modes[id][0]];
+ if(id!=="docker")for(let i=1;i<=Number(state.count);i++)fields.push("source"+i);
+ for(const key of fields){
   const l=document.createElement("label");
   l.textContent=labels[key];
-  const x=document.createElement(key==="arch"?"select":"input");
+  const x=document.createElement(["arch","count","dashboard"].includes(key)?"select":"input");
   if(key==="arch")for(const a of ["amd64","arm64"])x.add(new Option(a==="amd64"?"x86_64 / amd64":"arm64",a));
+  if(key==="count")for(let n=0;n<=8;n++)x.add(new Option(n===0?"单线 · 默认出口":n===1?"单线 · 绑定源地址":n+" 条线路 · 动态择优",String(n)));
+  if(key==="dashboard")for(const v of ["0","1"])x.add(new Option(v==="0"?"关闭（默认）":"启用只读监测页面",v));
   x.autocomplete="off";x.spellcheck=false;x.value=state[key];x.id="field-"+key;
-  x.oninput=()=>{state[key]=x.value.trim();render()};
+  x.oninput=()=>{state[key]=x.value.trim();if(key==="count")choose(mode);else render()};
   l.append(x);q("fields").append(l);
  }
  render();
 }
-function ros(s,meta){
+function ros(s,meta,addresses){
  const arch=s.arch==="amd64"?"x86_64":"arm64";
  const file=s.disk+"/"+meta.file;
  const lines=["{"];
@@ -101,12 +106,15 @@ function ros(s,meta){
  guard('[:len [/container envs find where list="xbox-download-proxy-env"]]!=0',"environment exists");
  guard('[:len [/file find where name="'+s.disk+'/xbox-download-proxy-root"]]!=0',"root exists");
  guard('[/file get [find where name="'+file+'"] size]!='+meta.size,"archive size mismatch");
- lines.push(':local ips [/interface veth get [find where name="'+s.veth+'"] address];');
- guard('[:len $ips]!=4',"expected four VETH addresses");
- for(const ip of [s.listen,s.telecom,s.unicom,s.mobile]){
+ lines.push(':local ips [:toarray [/interface veth get [find where name="'+s.veth+'"] address]];');
+ guard('[:len $ips]!='+(1+addresses.length),"unexpected VETH address count");
+ for(const ip of [s.listen,...addresses]){
   lines.push('{ :local good false; :foreach addr in=$ips do={ :if ([:pick [:tostr $addr] 0 '+(ip.length+1)+']="'+ip+'/") do={ :set good true } }; :if (!$good) do={ :error "VETH address mismatch" } };');
  }
- for(const [key,value] of [["XBOX_DOWNLOAD_PROXY_LISTEN",s.listen+":"+s.port],["XBOX_DOWNLOAD_PROXY_CLIENT",s.client],["XBOX_DOWNLOAD_PROXY_SOURCES",[s.telecom,s.unicom,s.mobile].join(",")]])
+ const env=[["XBOX_DOWNLOAD_PROXY_LISTEN",s.listen+":"+s.port],["XBOX_DOWNLOAD_PROXY_CLIENT",s.client]];
+ if(addresses.length)env.push(["XBOX_DOWNLOAD_PROXY_SOURCES",addresses.join(",")]);
+ if(s.dashboard==="1")env.push(["XBOX_DOWNLOAD_PROXY_DASHBOARD","1"]);
+ for(const [key,value] of env)
   lines.push('/container envs add list=xbox-download-proxy-env key='+key+' value="'+value+'";');
  lines.push('/container add name=xbox-download-proxy file="'+file+'" interface="'+s.veth+'" root-dir="'+s.disk+'/xbox-download-proxy-root" envlists=xbox-download-proxy-env start-on-boot=no logging=yes memory-high=134217728 memory-max=268435456;');
  lines.push(':local t 0; :while (([:len [/container find where name="xbox-download-proxy" and stopped=yes]]=0) and ($t<60)) do={ :delay 2s; :set t ($t+1) };');
@@ -120,10 +128,11 @@ function ros(s,meta){
 function render(){
  const s=state;
  q("status").textContent="";
- const ips=[s.listen,s.client,s.telecom,s.unicom,s.mobile];
+ const addresses=Array.from({length:mode==="docker"?0:Number(s.count)},(_,i)=>s["source"+(i+1)]);
+ const ips=[s.listen,s.client,...addresses];
  let error="";
  if(!/^[1-9][0-9]{3,4}$/.test(s.port)||s.port<1024||s.port>65535)error="端口范围为 1024–65535";
- if(mode!=="docker"&&(!ips.every(privateIP)||new Set(ips).size!==5))error="请提供五个不同的私网 IPv4 地址";
+ if(mode!=="docker"&&(!ips.every(privateIP)||new Set(ips).size!==ips.length))error="监听、客户端和各出口必须使用不同的私网 IPv4 地址";
  if(mode==="ssh"&&!/^(?:[A-Za-z0-9_][A-Za-z0-9_.-]*@)?[A-Za-z0-9][A-Za-z0-9.-]*$/.test(s.router))error="SSH 主机名格式有误";
  if(["ssh","winbox"].includes(mode)&&![s.disk,s.veth].every(v=>/^[A-Za-z][A-Za-z0-9_-]{0,30}$/.test(v)))error="目录和接口名仅允许字母开头的字母、数字、下划线和短横线";
  q("label").textContent=mode==="winbox"?"RouterOS 终端命令":"安装命令";
@@ -132,16 +141,17 @@ function render(){
  q("copy").disabled=q("save").disabled=Boolean(error);
  q("code").value="";q("note").textContent="";
  if(error)return;
- const bind=s.listen+":"+s.port,sources=[s.telecom,s.unicom,s.mobile].join(",");
+ const bind=s.listen+":"+s.port,sources=addresses.join(","), dashboard=s.dashboard==="1"?" --dashboard":"";
  const meta=build[s.arch];
  q("verify").textContent=s.disk+"/"+meta.file+" · "+meta.size+" 字节 · SHA-256 "+meta.sha256;
  switch(mode){
- case "docker":q("code").value="XBOX_DOWNLOAD_PROXY_PORT="+s.port+" ./deploy/install.sh --offline";break;
- case "host":q("code").value="XBOX_DOWNLOAD_PROXY_LISTEN="+bind+" XBOX_DOWNLOAD_PROXY_CLIENT="+s.client+" XBOX_DOWNLOAD_PROXY_SOURCES="+sources+" ./deploy/install.sh --host --offline";break;
- case "ssh":q("code").value="python3 deploy/routeros.py --router "+s.router+" --disk "+s.disk+" --veth "+s.veth+" --listen "+s.listen+" --port "+s.port+" --client "+s.client+" --sources "+sources+" --dist dist --apply";break;
- case "winbox":q("code").value=ros(s,meta);break;
+ case "docker":q("code").value=(dashboard?"":"XBOX_DOWNLOAD_PROXY_DASHBOARD=0 ")+"XBOX_DOWNLOAD_PROXY_PORT="+s.port+" ./deploy/install.sh --offline"+dashboard;break;
+ case "host":q("code").value=(dashboard?"":"XBOX_DOWNLOAD_PROXY_DASHBOARD=0 ")+"XBOX_DOWNLOAD_PROXY_LISTEN="+bind+" XBOX_DOWNLOAD_PROXY_CLIENT="+s.client+" XBOX_DOWNLOAD_PROXY_SOURCES="+sources+" ./deploy/install.sh --host --offline"+dashboard;break;
+ case "ssh":q("code").value="python3 deploy/routeros.py --router "+s.router+" --disk "+s.disk+" --veth "+s.veth+" --listen "+s.listen+" --port "+s.port+" --client "+s.client+(sources?" --sources "+sources:"")+" --dist dist"+dashboard+" --apply";break;
+ case "winbox":q("code").value=ros(s,meta,addresses);break;
  }
  q("note").textContent="显式代理地址为 "+(mode==="docker"?"127.0.0.1:"+s.port:bind)+"。"+(mode==="docker"?"只允许本机访问。":"替换示例地址，先核对防火墙、地址转换和源选路。")+"安装前请阅读项目文档中的限制和回退步骤。";
+ if(dashboard)q("note").textContent+=" 只读监测页面 http://"+(mode==="docker"?"127.0.0.1:"+s.port:bind)+"/dashboard/";
 }
 for(const b of q("modes").children)b.onclick=()=>choose(b.id);
 q("copy").onclick=async()=>{try{await navigator.clipboard.writeText(q("code").value);q("status").textContent="已复制"}catch{q("code").select();q("status").textContent="已选中，请手动复制"}};

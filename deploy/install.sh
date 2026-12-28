@@ -2,16 +2,17 @@
 # Start an isolated Docker preview, or the source-bound Linux profile.
 set -eu
 cd "$(dirname "$0")/.."
-version=v0.1.0
+version=v0.2.0
 profile=compose.yaml
 mode=registry
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --dashboard) export XBOX_DOWNLOAD_PROXY_DASHBOARD=1 ;;
     --host) profile=compose.host.yaml ;;
     --build) mode=build ;;
     --offline) mode=offline ;;
     --release) mode=release ;;
-    *) echo 'Usage: ./deploy/install.sh [--host] [--build|--offline|--release]' >&2; exit 2 ;;
+    *) echo 'Usage: ./deploy/install.sh [--dashboard] [--host] [--build|--offline|--release]' >&2; exit 2 ;;
   esac
   shift
 done
@@ -56,3 +57,9 @@ case "$mode" in
 esac
 docker compose -f "$profile" up -d --wait --wait-timeout 45 --pull never
 docker compose -f "$profile" ps
+
+if [ "${XBOX_DOWNLOAD_PROXY_DASHBOARD:-0}" = 1 ]; then
+  address="127.0.0.1:${XBOX_DOWNLOAD_PROXY_PORT:-18080}"
+  if [ "$profile" = compose.host.yaml ]; then address="$XBOX_DOWNLOAD_PROXY_LISTEN"; fi
+  echo "Dashboard: http://$address/dashboard/"
+fi

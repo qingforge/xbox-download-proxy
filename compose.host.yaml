@@ -1,7 +1,7 @@
 name: xbox-download-proxy-host
 services:
   proxy:
-    image: ${XBOX_DOWNLOAD_PROXY_IMAGE:-ghcr.io/qingforge/xbox-download-proxy:v0.1.0}
+    image: ${XBOX_DOWNLOAD_PROXY_IMAGE:-ghcr.io/qingforge/xbox-download-proxy:v0.2.0}
     network_mode: host
     read_only: true
     user: "65534:65534"
@@ -10,9 +10,10 @@ services:
     mem_limit: 256m
     pids_limit: 128
     environment:
+      XBOX_DOWNLOAD_PROXY_DASHBOARD: "${XBOX_DOWNLOAD_PROXY_DASHBOARD:-0}"
       XBOX_DOWNLOAD_PROXY_LISTEN: "${XBOX_DOWNLOAD_PROXY_LISTEN:?required}"
       XBOX_DOWNLOAD_PROXY_CLIENT: "${XBOX_DOWNLOAD_PROXY_CLIENT:?required}"
-      XBOX_DOWNLOAD_PROXY_SOURCES: "${XBOX_DOWNLOAD_PROXY_SOURCES:?required}"
+      XBOX_DOWNLOAD_PROXY_SOURCES: "${XBOX_DOWNLOAD_PROXY_SOURCES:-}"
       XBOX_DOWNLOAD_PROXY_RESOLVERS: "${XBOX_DOWNLOAD_PROXY_RESOLVERS:-}"
     healthcheck:
       test: ["CMD", "/xbox-download-proxy", "-check"]

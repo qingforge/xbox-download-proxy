@@ -14,6 +14,7 @@ class Fake:
     def __init__(self):
         self.uploaded = None
         self.commands = []
+        self.count = 3
         self.conflict = False
         self.privileged = False
         self.changed = False
@@ -29,7 +30,7 @@ class Fake:
         if "device-mode" in cmd:
             return "true"
         if "veth get" in cmd:
-            return ";".join(f"172.24.8.{i}/29" for i in range(2, 6))
+            return ";".join(f"172.24.8.{i}/29" for i in range(2, 3+self.count))
         if cmd.startswith("/container print count-only where interface"):
             return "1" if self.conflict or self.uploaded else "0"
         if "package print" in cmd or "veth print" in cmd or 'name="disk1"' in cmd:
@@ -54,7 +55,7 @@ class RouterOS(unittest.TestCase):
         self.conn = Fake()
         self.args = Namespace(router="test-router", veth="veth-xbox-download-proxy", name="xbox-download-proxy", disk="disk1",
                               listen="172.24.8.2", client="192.168.50.17", port=18080,
-                              sources="172.24.8.3,172.24.8.4,172.24.8.5", dist=DIST, apply=True)
+                              sources="172.24.8.3,172.24.8.4,172.24.8.5", dist=DIST, apply=True, dashboard=False)
 
     def deploy(self):
         with patch("deploy.routeros.time.sleep"), contextlib.redirect_stdout(io.StringIO()):
@@ -87,6 +88,28 @@ class RouterOS(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.deploy()
         self.assertFalse(self.conn.commands)
+
+    def test_variable_sources(self):
+        for count in (0, 1, 2, 3, 4, 8):
+            with self.subTest(count=count):
+                self.conn = Fake()
+                self.conn.count = count
+                self.args.sources = ",".join(f"172.24.8.{i}" for i in range(3, 3+count))
+                self.args.dashboard = True
+                self.deploy()
+                commands = "\n".join(self.conn.commands)
+                self.assertIn('XBOX_DOWNLOAD_PROXY_DASHBOARD" value="1"', commands)
+                self.assertEqual("XBOX_DOWNLOAD_PROXY_SOURCES" in commands, bool(count))
+                if count:
+                    self.assertIn('value="'+self.args.sources+'"', commands)
+
+    def test_invalid_sources(self):
+        for sources in ["172.24.8.3,", "172.24.8.2", "172.24.8.3,172.24.8.3",
+                        ",".join(f"172.24.8.{i}" for i in range(3,12))]:
+            self.args.sources = sources
+            with self.assertRaises(ValueError):
+                self.deploy()
+            self.assertFalse(self.conn.commands)
 
     def test_wrong_veth(self):
         self.args.listen = "172.24.8.6"

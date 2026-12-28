@@ -79,16 +79,21 @@ func validPartial(resp *http.Response, rg string) bool {
 
 type fetchFunc func(context.Context, string, string, string, string, http.Header) (*http.Response, netip.Addr, error)
 type server struct {
-	routes   *router
-	open     fetchFunc
-	slots    gate
-	buffered gate
-	pool     bufferPool
-	segments bufferPool
+	routes    *router
+	dashboard *dashboard
+	open      fetchFunc
+	slots     gate
+	buffered  gate
+	pool      bufferPool
+	segments  bufferPool
 }
 
 func newServer(routes *router, open fetchFunc) *server {
-	return &server{routes: routes, open: open, slots: gate{capacity: 16, maxWait: 32}, buffered: gate{capacity: 8, maxWait: 16}}
+	s := &server{routes: routes, open: open, slots: gate{capacity: 16, maxWait: 32}, buffered: gate{capacity: 8, maxWait: 16}}
+	if dashboardEnabled {
+		s.dashboard = newDashboard()
+	}
+	return s
 }
 
 func small(rg string) bool {
@@ -114,6 +119,9 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != "GET" && r.Method != "HEAD" {
 		http.Error(w, "GET/HEAD only", 405)
+		return
+	}
+	if s.dashboard != nil && r.ContentLength == 0 && len(r.TransferEncoding) == 0 && s.serveDashboard(w, r) {
 		return
 	}
 	if r.ContentLength != 0 || len(r.TransferEncoding) != 0 || len(r.Header.Values("Authorization")) > 0 || len(r.Header.Values("Cookie")) > 0 || len(r.Header.Values("Proxy-Authorization")) > 0 {
@@ -179,7 +187,11 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 
 	if len(names) > 1 {
-		w.Header().Set("Xbox-Download-Proxy-Rate", fmt.Sprintf("china-telecom=%.2f,china-unicom=%.2f,china-mobile=%.2f", rank.Rates["china-telecom"], rank.Rates["china-unicom"], rank.Rates["china-mobile"]))
+		rates := make([]string, len(names))
+		for i, name := range names {
+			rates[i] = fmt.Sprintf("%s=%.2f", name, rank.Rates[name])
+		}
+		w.Header().Set("Xbox-Download-Proxy-Rate", strings.Join(rates, ","))
 	}
 	attempts := []string{}
 	status := 503
@@ -300,6 +312,9 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		dst := &streamWriter{ResponseWriter: w, rc: http.NewResponseController(w)}
+		if s.dashboard != nil {
+			dst.sent = s.dashboard.sent[wan]
+		}
 		defer dst.rc.SetWriteDeadline(time.Time{})
 		if stream {
 			if s.pump(dst, r, host, resp, addr, rank, tried, &held) != nil {
