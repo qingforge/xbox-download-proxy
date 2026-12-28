@@ -1,0 +1,33 @@
+name: xbox-download-proxy
+services:
+  proxy:
+    image: ${XBOX_DOWNLOAD_PROXY_IMAGE:-ghcr.io/qingforge/xbox-download-proxy:v0.1.0}
+    read_only: true
+    user: "65534:65534"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 128
+    environment:
+      XBOX_DOWNLOAD_PROXY_LISTEN: "172.29.238.2:18080"
+      XBOX_DOWNLOAD_PROXY_CLIENT: "172.29.238.1"
+      XBOX_DOWNLOAD_PROXY_ENCRYPTED_LOOKUP_FALLBACK: "${XBOX_DOWNLOAD_PROXY_ENCRYPTED_LOOKUP_FALLBACK:-1}"
+      XBOX_DOWNLOAD_PROXY_RESOLVERS: "${XBOX_DOWNLOAD_PROXY_RESOLVERS:-}"
+    networks:
+      local:
+        ipv4_address: 172.29.238.2
+    ports:
+      - "127.0.0.1:${XBOX_DOWNLOAD_PROXY_PORT:-18080}:18080"
+    healthcheck:
+      test: ["CMD", "/xbox-download-proxy", "-check"]
+      interval: 30s
+      start_interval: 2s
+      start_period: 8s
+      timeout: 3s
+      retries: 3
+networks:
+  local:
+    ipam:
+      config:
+        - subnet: 172.29.238.0/29
+          gateway: 172.29.238.1

@@ -1,0 +1,57 @@
+Xbox Download Proxy
+Copyright (c) 2026 qingforge
+Project license: MIT + NO CLAUDE License (MITNC-1.0). See LICENSE.
+License template: https://github.com/the-shop/mitnc/blob/8dea197056e82416279401cd7223d6ff8ad0f198/versions/MITNC-1.0/LICENSE
+The license applies to original project material. Third-party components
+remain under their respective licenses.
+
+Reference project: Xbox Download Assistant by skydevil88
+https://github.com/skydevil88/XboxDownload
+The download domain mapping and public benchmark path are based on the
+project's documentation and XboxCn1-1 entry:
+https://github.com/skydevil88/XboxDownload/blob/9867f2429e6d916f6370144f10fdb3f43d7929a1/XboxDownload/Models/SpeedTest/SpeedTestDataBuilder.cs#L39-L44
+This is an independent Go implementation. It does not bundle Xbox
+Download Assistant, its source code or its server address lists.
+
+Xbox Download Proxy is independent of Microsoft, Xbox and MikroTik. Product and company
+names identify the protocols and platforms supported by this project.
+No game content is included. blocks.json contains SHA-256 digests of
+1 MiB intervals (including the partial final block) of the public object
+http://assets1.xboxlive.cn/Z/routing/extraextralarge.txt.
+
+The container includes the unchanged CA certificate bundle from
+https://curl.se/ca/cacert-2026-12-03.pem. The bundle, its notices and its
+source reference are available at that URL and in the image at
+/etc/ssl/certs/ca-certificates.crt. The bundle is subject to the Mozilla
+Public License 2.0 (https://mozilla.org/MPL/2.0/).
+
+Go runtime, standard library and bundled Go packages
+---------------------------------------------------
+
+Copyright 2009 The Go Authors.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google LLC nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

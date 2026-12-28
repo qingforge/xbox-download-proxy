@@ -1,0 +1,9 @@
+**
+!Dockerfile
+!dist/
+dist/*
+!dist/xbox-download-proxy-amd64
+!dist/xbox-download-proxy-arm64
+!dist/cacert.pem
+!NOTICE
+!LICENSE

@@ -1,0 +1,11 @@
+.env*
+!.env.example
+*.tar
+*.log
+*.jsonl
+*.rif
+*.rsc
+dist/
+bin/
+__pycache__/
+.DS_Store

@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Xbox Download Proxy · 离线部署助手</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f6f6;color:#142e36;font:16px/1.65 system-ui,sans-serif}
+main{max-width:990px;margin:auto;padding:4vw 22px 60px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+strong{font-weight:750}
+h1{font-size:clamp(26px,4vw,39px);margin:20px 0 6px;line-height:1.35}
+.logo{padding:5px 13px;background:#093941;color:#fff;border-radius:8px;letter-spacing:.01em;font-weight:800}
+small,p{color:#46616a}
+p{margin:0 0 15px}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin-top:26px}
+button,select,input,textarea{font:inherit}
+button{color:inherit;background:#e0e9eb;border:none;padding:10px 16px;cursor:pointer;border-radius:7px;font-weight:600}
+button:hover{filter:brightness(.95)}
+button[aria-pressed=true],#copy{background:#006a60;color:white}
+button:disabled{opacity:.45;cursor:default}
+section{background:white;border:1px solid #d4e3e4;border-radius:13px;padding:clamp(15px,3vw,28px);margin:16px 0}
+#fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:16px}
+label{font-weight:600;font-size:14px}
+select,input{display:block;min-height:44px;width:100%;border:1px solid #c1d2d4;background:#f8fafb;border-radius:6px;padding:7px 11px;margin-top:4px;font-size:16px;color:#142e36;font-weight:400}
+input:invalid{border-color:#b14225}
+#verify{font-size:14px;background:#e8f5ef;color:#184d44;border-radius:8px;padding:12px 16px;overflow-wrap:anywhere;margin:18px 0 0}
+#commands{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+#commands strong{margin-right:auto}
+textarea{display:block;width:100%;resize:vertical;min-height:135px;height:21vh;max-height:65vh;background:#102d37;color:#e4faf8;border:none;border-radius:10px;padding:17px;font:14px/1.65 ui-monospace,monospace;overflow-wrap:anywhere}
+#status{font-size:14px;color:#805308}
+[hidden]{display:none!important}
+a{color:#006a60}pre{white-space:pre-wrap;overflow-wrap:anywhere}details{margin-top:8px}footer{font-size:14px;color:#415f66}
+</style>
+<main>
+<header><span class="logo">Xbox Download Proxy</span><strong id="version"></strong><small>离线工具 · 不上传配置</small></header>
+<h1>部署 Xbox 三线择优下载代理</h1>
+<p>使用显式 HTTP 代理。工具只生成命令，保留现有域名解析、转发和路由配置。</p>
+<nav id="modes" aria-label="部署方式">
+<button id="docker">Docker 本机体验</button><button id="host">Linux 三线</button><button id="ssh">RouterOS · SSH</button><button id="winbox">RouterOS · WinBox</button>
+</nav>
+<section>
+<p id="help"></p>
+<div id="fields"></div>
+<div id="verify" hidden></div>
+</section>
+<section>
+<div id="commands"><strong id="label">安装命令</strong><span role="status" id="status"></span><button id="save">保存</button><button id="copy">复制命令</button></div>
+<textarea readonly spellcheck="false" id="code" aria-label="部署命令"></textarea>
+</section>
+<footer><p id="note"></p>
+参考项目为 <a href="https://github.com/skydevil88/XboxDownload" target="_blank" rel="noopener noreferrer">skydevil88 的 Xbox下载助手</a>。本工具随 Xbox Download Proxy 独立发布。
+<details><summary>查看 MIT + NO CLAUDE 1.0 许可全文</summary><pre>__LICENSE__</pre></details></footer>
+</main>
+<script>
+"use strict";
+const build=__BUILD__;
+const q=s=>document.getElementById(s);
+q("version").textContent=build.version;
+const state={
+ port:"18080",router:"my-router",disk:"disk1",veth:"veth-xbox-download-proxy",arch:"amd64",
+ client:"192.168.50.17",listen:"172.24.8.2",telecom:"172.24.8.3",unicom:"172.24.8.4",mobile:"172.24.8.5"
+};
+const labels={port:"监听端口",router:"SSH 主机别名或 user@host",disk:"存储目录",veth:"空闲专用虚拟以太网接口",arch:"处理器架构",client:"允许的客户端 IPv4",listen:"代理监听 IPv4",telecom:"出口一 · 中国电信",unicom:"出口二 · 中国联通",mobile:"出口三 · 中国移动"};
+const common=["listen","client","port","telecom","unicom","mobile"];
+const modes={
+ docker:[["port"],"在项目根目录运行。默认仅本机回环地址可访问，使用系统默认出口。请将镜像 tar 和 SHA256SUMS 放入 dist 目录。"],
+ host:[common,"适用于已配置四个本机地址和三条源策略路由的 Linux。请先用防火墙限制来源。在项目根目录运行，离线镜像和 SHA256SUMS 须放入 dist 目录。"],
+ ssh:[["router","disk","veth",...common],"已启用 Container、SSH 密钥、SFTP 并核实主机指纹后，在项目根目录运行。使用 dist 中的镜像和校验文件。先删除 --apply 可仅做预检。"],
+ winbox:[["arch","disk","veth",...common],"适用于已启用 Container、已配置专用虚拟以太网接口 和源选路的 RouterOS。先把下方同版本镜像上传至所选目录，核对文件校验值，再将命令粘贴到 WinBox 终端。"]
+};
+function privateIP(s){
+ let p=s.split(".");
+ return p.length===4&&p.every(i=>/^(0|[1-9][0-9]{0,2})$/.test(i)&&Number(i)<256)&&
+ (p[0]==="10"||(p[0]==="172"&&p[1]>=16&&p[1]<=31)||(p[0]==="192"&&p[1]==="168"));
+}
+let mode;
+function choose(id){
+ mode=id;
+ for(let b of q("modes").children)b.setAttribute("aria-pressed",String(b.id===id));
+ q("help").textContent=modes[id][1];
+ q("fields").replaceChildren();
+ for(const key of modes[id][0]){
+  const l=document.createElement("label");
+  l.textContent=labels[key];
+  const x=document.createElement(key==="arch"?"select":"input");
+  if(key==="arch")for(const a of ["amd64","arm64"])x.add(new Option(a==="amd64"?"x86_64 / amd64":"arm64",a));
+  x.autocomplete="off";x.spellcheck=false;x.value=state[key];x.id="field-"+key;
+  x.oninput=()=>{state[key]=x.value.trim();render()};
+  l.append(x);q("fields").append(l);
+ }
+ render();
+}
+function ros(s,meta){
+ const arch=s.arch==="amd64"?"x86_64":"arm64";
+ const file=s.disk+"/"+meta.file;
+ const lines=["{"];
+ const guard=(bad,msg)=>lines.push(':if ('+bad+') do={ :error "'+msg+'" };');
+ guard('[/system resource get architecture-name]!="'+arch+'"',"architecture mismatch");
+ guard('[:len [/interface veth find where name="'+s.veth+'" and disabled=no]]!=1',"missing VETH");
+ guard('[:len [/container find where interface="'+s.veth+'" or name="xbox-download-proxy"]]!=0',"busy VETH or name");
+ guard('[:len [/container envs find where list="xbox-download-proxy-env"]]!=0',"environment exists");
+ guard('[:len [/file find where name="'+s.disk+'/xbox-download-proxy-root"]]!=0',"root exists");
+ guard('[/file get [find where name="'+file+'"] size]!='+meta.size,"archive size mismatch");
+ lines.push(':local ips [/interface veth get [find where name="'+s.veth+'"] address];');
+ guard('[:len $ips]!=4',"expected four VETH addresses");
+ for(const ip of [s.listen,s.telecom,s.unicom,s.mobile]){
+  lines.push('{ :local good false; :foreach addr in=$ips do={ :if ([:pick [:tostr $addr] 0 '+(ip.length+1)+']="'+ip+'/") do={ :set good true } }; :if (!$good) do={ :error "VETH address mismatch" } };');
+ }
+ for(const [key,value] of [["XBOX_DOWNLOAD_PROXY_LISTEN",s.listen+":"+s.port],["XBOX_DOWNLOAD_PROXY_CLIENT",s.client],["XBOX_DOWNLOAD_PROXY_SOURCES",[s.telecom,s.unicom,s.mobile].join(",")]])
+  lines.push('/container envs add list=xbox-download-proxy-env key='+key+' value="'+value+'";');
+ lines.push('/container add name=xbox-download-proxy file="'+file+'" interface="'+s.veth+'" root-dir="'+s.disk+'/xbox-download-proxy-root" envlists=xbox-download-proxy-env start-on-boot=no logging=yes memory-high=134217728 memory-max=268435456;');
+ lines.push(':local t 0; :while (([:len [/container find where name="xbox-download-proxy" and stopped=yes]]=0) and ($t<60)) do={ :delay 2s; :set t ($t+1) };');
+ guard('$t>=60',"import timeout");
+ lines.push(':local cid [/container find where name="xbox-download-proxy"];');
+ guard('[/container get $cid image-id]!="'+meta.id+'"',"image mismatch");
+ guard('[/container get $cid privileged]=true',"privileged refused");
+ lines.push('/container start $cid; :delay 5s; /container print where name="xbox-download-proxy" }');
+ return lines.join(" ");
+}
+function render(){
+ const s=state;
+ q("status").textContent="";
+ const ips=[s.listen,s.client,s.telecom,s.unicom,s.mobile];
+ let error="";
+ if(!/^[1-9][0-9]{3,4}$/.test(s.port)||s.port<1024||s.port>65535)error="端口范围为 1024–65535";
+ if(mode!=="docker"&&(!ips.every(privateIP)||new Set(ips).size!==5))error="请提供五个不同的私网 IPv4 地址";
+ if(mode==="ssh"&&!/^(?:[A-Za-z0-9_][A-Za-z0-9_.-]*@)?[A-Za-z0-9][A-Za-z0-9.-]*$/.test(s.router))error="SSH 主机名格式有误";
+ if(["ssh","winbox"].includes(mode)&&![s.disk,s.veth].every(v=>/^[A-Za-z][A-Za-z0-9_-]{0,30}$/.test(v)))error="目录和接口名仅允许字母开头的字母、数字、下划线和短横线";
+ q("label").textContent=mode==="winbox"?"RouterOS 终端命令":"安装命令";
+ q("verify").hidden=mode!=="winbox"||Boolean(error);
+ q("status").textContent=error;
+ q("copy").disabled=q("save").disabled=Boolean(error);
+ q("code").value="";q("note").textContent="";
+ if(error)return;
+ const bind=s.listen+":"+s.port,sources=[s.telecom,s.unicom,s.mobile].join(",");
+ const meta=build[s.arch];
+ q("verify").textContent=s.disk+"/"+meta.file+" · "+meta.size+" 字节 · SHA-256 "+meta.sha256;
+ switch(mode){
+ case "docker":q("code").value="XBOX_DOWNLOAD_PROXY_PORT="+s.port+" ./deploy/install.sh --offline";break;
+ case "host":q("code").value="XBOX_DOWNLOAD_PROXY_LISTEN="+bind+" XBOX_DOWNLOAD_PROXY_CLIENT="+s.client+" XBOX_DOWNLOAD_PROXY_SOURCES="+sources+" ./deploy/install.sh --host --offline";break;
+ case "ssh":q("code").value="python3 deploy/routeros.py --router "+s.router+" --disk "+s.disk+" --veth "+s.veth+" --listen "+s.listen+" --port "+s.port+" --client "+s.client+" --sources "+sources+" --dist dist --apply";break;
+ case "winbox":q("code").value=ros(s,meta);break;
+ }
+ q("note").textContent="显式代理地址为 "+(mode==="docker"?"127.0.0.1:"+s.port:bind)+"。"+(mode==="docker"?"只允许本机访问。":"替换示例地址，先核对防火墙、地址转换和源选路。")+"安装前请阅读项目文档中的限制和回退步骤。";
+}
+for(const b of q("modes").children)b.onclick=()=>choose(b.id);
+q("copy").onclick=async()=>{try{await navigator.clipboard.writeText(q("code").value);q("status").textContent="已复制"}catch{q("code").select();q("status").textContent="已选中，请手动复制"}};
+q("save").onclick=()=>{
+ const blob=new Blob([q("code").value+"\n"],{type:"text/plain"}),a=document.createElement("a");
+ a.href=URL.createObjectURL(blob);a.download=mode==="winbox"?"xbox-download-proxy.rsc":"xbox-download-proxy-install.sh";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+};
+choose("docker");
+</script></html>
