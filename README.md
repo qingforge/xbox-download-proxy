@@ -6,7 +6,7 @@
 
 [安装命令](https://github.com/qingforge/xbox-download-proxy/releases/latest/download/install.txt) · [卸载命令](https://github.com/qingforge/xbox-download-proxy/releases/latest/download/uninstall.txt) · [离线双架构安装包](https://github.com/qingforge/xbox-download-proxy/releases/latest/download/Xbox-Download-Proxy-offline.zip)
 
-先核对下方安装条件。在 RouterOS 终端粘贴 install.txt 内的一行命令，路由器会自动选择 x86_64 或 arm64 镜像。单线新装默认仅测速，不开启自启。管理页内选择「RouterOS → 在线升级 → 检查更新」。已有试点请勿覆盖安装。
+先核对下方安装条件。在 RouterOS 终端粘贴 install.txt 内的一行命令，路由器会自动选择 x86_64 或 arm64 镜像。单线新装默认仅测速，不开启自启。安装已包含管理连接。登录后从主导航进入「RouterOS 管理」，或在「多线出口」查看网关状态，管理容器自启、测试访问、禁用的转发规则和在线升级。已有试点请勿覆盖安装。
 
 [RouterOS 从零安装](docs/ROUTEROS-FRESH.md) · [全网 DNS 三种模式与 RouterOS 安装](docs/DNS-PREFERENCE.md) · [跨域名优选与 RouterOS 网页写入](docs/CROSS-POOL-ROUTEROS.md) · [技术架构](docs/ARCHITECTURE.md) · [历史功能矩阵](docs/FEATURE-MATRIX.md) · [部署与回退手册](docs/DEPLOYMENT.md) · [本地隔离验收](docs/DNS-VALIDATION.md) · [历史测试报告](docs/TEST-REPORT.md) · [开发指南](docs/DEVELOPMENT.md) · [English](README.en.md)
 
@@ -34,7 +34,7 @@
 
 ## 本机快速启动与回退
 
-当前仓库权威版本号定义于 [VERSION](VERSION)（当前候选版 `v1.2.0`）。
+当前仓库权威版本号定义于 [VERSION](VERSION)（当前候选版 `v1.2.1`）。
 
 ```sh
 # 在解压后的完整离线包中核对源文件、程序、证书与两种架构的镜像
@@ -48,7 +48,7 @@ export XBOX_DOWNLOAD_PROXY_ADMIN_TOKEN="$(openssl rand -hex 24)"
 ./deploy/install.sh --offline --control
 
 # 3. 故障快速回退至指定历史镜像归档并保留 /state 配置
-./deploy/install.sh --control --rollback releases/v1.2.0/xbox-download-proxy-v1.2.0-arm64.tar
+./deploy/install.sh --control --rollback releases/v1.2.1/xbox-download-proxy-v1.2.1-arm64.tar
 ```
 
 | 常用环境变量 | 示例 | 说明 |

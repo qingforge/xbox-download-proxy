@@ -34,7 +34,7 @@ The [full catalog test](docs/NODE-SELECTION.md) previews traffic across six grou
 
 For local control mode, the installer uses https://127.0.0.1:18443/dashboard/ and a separate download port. Verify the management certificate through a trusted channel. Keep each rollback archive alongside its trusted `SHA256SUMS`. Automatic probes and the resolver listener start disabled on new configurations. See [deployment notes](docs/DEPLOYMENT.md).
 
-The single authoritative version source is [VERSION](VERSION) (`v1.2.0`).
+The single authoritative version source is [VERSION](VERSION) (`v1.2.1`).
 
 ```sh
 # Check the extracted offline kit without starting services
@@ -48,7 +48,7 @@ export XBOX_DOWNLOAD_PROXY_ADMIN_TOKEN="$(openssl rand -hex 24)"
 ./deploy/install.sh --offline --control
 
 # Roll back to a previous verified image archive while preserving /state settings
-./deploy/install.sh --control --rollback releases/v1.2.0/xbox-download-proxy-v1.2.0-arm64.tar
+./deploy/install.sh --control --rollback releases/v1.2.1/xbox-download-proxy-v1.2.1-arm64.tar
 
 # Run unified zero-network offline verification suite
 XBOX_VERIFY_SOAK=120s sh scripts/verify-all.sh

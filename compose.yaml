@@ -1,7 +1,7 @@
 name: xbox-download-proxy
 services:
   proxy:
-    image: ${XBOX_DOWNLOAD_PROXY_IMAGE:-ghcr.io/qingforge/xbox-download-proxy:v1.2.0}
+    image: ${XBOX_DOWNLOAD_PROXY_IMAGE:-ghcr.io/qingforge/xbox-download-proxy:v1.2.1}
     read_only: true
     user: "65534:65534"
     cap_drop: [ALL]

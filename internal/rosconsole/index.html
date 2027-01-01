@@ -24,6 +24,7 @@ input[type=checkbox]{accent-color:var(--solid);width:16px;height:16px;flex-shrin
 @media(max-width:850px){.split{grid-template-columns:1fr;gap:0}.stats{grid-template-columns:1fr 1fr;row-gap:12px}.stats>div:nth-child(3){border:0}.wrap{padding-inline:16px}.panel{padding:16px}#plan{scroll-margin:14px}}
 @media(max-width:560px){.brand{font-size:14px}h1{font-size:23px}#names{grid-template-columns:1fr}.stats>div{padding:0 10px}.stats b{font-size:17px}.bar{gap:5px}.intro{align-items:flex-start}.tools{gap:7px}.panel .row{gap:10px}button,.button{padding:8px 11px}#online{margin:0}.logo{width:29px;height:29px}}
 @media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#10181c;--paper:#18252a;--fg:#e5f2ef;--muted:#a5bac4;--line:#31454c;--soft:#153f34;--accent:#75debc;--warm:#382a1f;--warn:#ffbf86}}
+section[id]{scroll-margin-top:20px}section:target{border-color:var(--accent)}
 </style>
 <header><div class="wrap bar"><div class="brand"><svg class="logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16v6H4zM4 15h16v5H4zM7 8h3m-3 9.5h3"/></svg>Xbox Download Proxy</div><span id="online" class="badge warn">本机管理</span><button id="logout" hidden>退出</button></div></header>
 <main class="wrap">
@@ -43,17 +44,17 @@ input[type=checkbox]{accent-color:var(--solid);width:16px;height:16px;flex-shrin
 <section class="panel" id="updates" hidden><div class="row"><h2>在线升级</h2><span id="appVersion" class="badge"></span></div>
 <p>从 GitHub 检查稳定版。升级会短暂中断管理页，保留当前版本用于回退，并替换更早的备份。配置与令牌不变。</p>
 <div class="row"><button class="primary" data-op="upgrade">检查更新</button><span id="upgradeState" role="status"></span></div></section>
-<section class="panel"><div class="row"><h2>容器与启动</h2><span class="sub" id="ram"></span></div>
+<section class="panel" id="bootControl"><div class="row"><h2>容器与启动</h2><span class="sub" id="ram"></span></div>
 <div class="row"><div><h3 id="container">代理容器</h3><p>只操作绑定的镜像和接口</p></div><div class="tools"><button data-op="start">启动一次</button><button class="danger" data-op="stop">停止容器</button></div></div>
 <div class="row"><div><h3>随网关启动</h3><p id="boot">读取中</p></div><button id="bootBtn" data-op="boot-on">开启自启</button></div></section>
-<section class="panel"><div class="row"><h2>条件转发</h2><span class="badge">仅写入禁用规则</span></div>
+<section class="panel" id="ruleControl"><div class="row"><h2>条件转发</h2><span class="badge">仅写入禁用规则</span></div>
 <p id="policy">读取代理已保存的域名，选择本次写入范围。</p>
 <div class="tools"><button id="load">读取已保存域名</button><button id="all">全选</button><button id="none">清空选择</button><span class="sub" id="count"></span></div>
 <div id="names"></div>
 <p id="scope"></p>
 <div class="tools"><button class="primary" data-op="install">预览写入</button><button data-op="rollback">回退所选组合</button><button data-op="cleanup">清理历史规则</button></div>
 <p>回退只匹配所选组合。清理覆盖此端点的历史组合，发现已启用项则拒绝。两者均保留其他项目的规则。</p></section>
-<section class="panel"><h2>网络访问</h2>
+<section class="panel" id="networkControl"><h2>网络访问</h2>
 <div class="row task"><div><h3>测试电脑 · 1053</h3><p id="mac"></p></div><button id="macBtn" data-op="pause-test">暂停访问</button></div>
 <div class="row"><div><h3>跨组证书验证 · 443</h3><p id="tls"></p></div><div class="tools"><button data-op="allow-tls">临时放行</button><button data-op="clear-tls">撤销放行</button></div></div>
 <p>仅限首条线路与地址库轮换候选。地址 15 分钟后自动失效，撤销时同时移除专用过滤规则。</p></section>
@@ -64,7 +65,7 @@ input[type=checkbox]{accent-color:var(--solid);width:16px;height:16px;flex-shrin
 <details id="setup"><summary>手动配对与卸载</summary>
 <p>将私有包解压，只上传 console-ca.crt 和 install-console.rsc。核对下方证书指纹后，通过 WinBox 导入安装脚本。安装后删除上传的两份文件。</p><code id="fp"></code>
 <pre>/import file-name=install-console.rsc</pre><p>安装包含独立凭据，仅限本机保管。移除前恢复测试访问并撤销临时放行，再按说明导入 remove-console.rsc。</p><button id="kit">下载私有配对包</button></details></section>
-<section class="panel"><h2>最近操作</h2><p>预览和执行分开记录。完整记录保存在本机。</p><div id="trace"></div></section>
+<section class="panel" id="history"><h2>最近操作</h2><p>预览和执行分开记录。完整记录保存在本机。</p><div id="trace"></div></section>
 </div></div></div></main>
 <script>
 "use strict";
@@ -90,7 +91,7 @@ const reasons={"release lookup failed":"无法读取 GitHub 发布信息，请�
 const show=e=>{$("errors").hidden=!e;set("errors",e?.message||"")};
 async function api(name,body={}){
  const r=await fetch((native?"/routeros/":"/")+name,{method:"POST",cache:"no-store",headers:{"Authorization":"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(18500)});
- if(r.status===403 && name==="status" && key){clearInterval(timer);sessionStorage.removeItem("console-session");$("app").hidden=$("logout").hidden=true;$("login").hidden=false;set("errorLogin","会话已失效，请重新双击应用。");key=""}
+ if(r.status===403 && name==="status" && key){clearInterval(timer);sessionStorage.removeItem(native?"xdp_token":"console-session");$("app").hidden=$("logout").hidden=true;$("login").hidden=false;set("errorLogin",native?"会话已失效，请重新登录。":"会话已失效，请重新双击应用。");key=""}
  if(!r.ok)throw Error(await r.text()||"管理服务不可用");
  return name==="kit"?r.blob():r.json()
 }
@@ -149,9 +150,9 @@ function render(d){
  set("last",d.Last>0?"最近上报 "+new Date(d.Last).toLocaleString("zh-CN",{hour12:false})+" · 每 10 秒检查一次":"等待首次上报。已安装时请检查本机服务、证书和源地址。");
  if(native){
    $("proxy").removeAttribute("target");
-   if(!online)set("last","等待 RouterOS 上报。请检查本机调度任务、证书与源地址。")
+   if(!online)set("last","等待 RouterOS 上报。请检查 xbox-proxy 调度任务、管理证书和容器源地址。")
  }
- set("fp",d.Fingerprint);$("proxy").href="https://"+c.Proxy+":18443/dashboard/#preference";
+ set("fp",d.Fingerprint);$("proxy").href=native?"/dashboard/#lines":"https://"+c.Proxy+":18443/dashboard/#preference";
  set("scope","网关上有 "+val(m.Rules)+" 条项目转发。写入前请读取最新策略。");
  set("mac",c.Client+" · "+val(m.Test==="0"?"沿用原访问规则":m.Test==="2"?"已暂停":"规则不完整"));set("macBtn",Number(m.Test)>0?"恢复访问":"暂停访问");$("macBtn").dataset.op=Number(m.Test)>0?"resume-test":"pause-test";
  set("tls",c.Source+" · "+c.WAN+" · "+val(m.Firewall)+" 个临时地址");
@@ -185,7 +186,9 @@ async function submit(action,confirmID=""){
 }
 async function login(){
  try{const v=await api("status");$("login").hidden=true;$("app").hidden=$("logout").hidden=false;
- if(native)sessionStorage.setItem("xdp_token",key);render(v);names(v.Domains,false);$("setup").open=false;timer=setInterval(refresh,2400)}
+ if(native)sessionStorage.setItem("xdp_token",key);render(v);names(v.Domains,false);$("setup").open=false;timer=setInterval(refresh,2400);
+ const focus=location.hash.slice(1);
+ if(native&&["updates","ruleControl","networkControl","bootControl","history"].includes(focus))$(focus).scrollIntoView({block:"start"})}
  catch(e){key="";set("errorLogin",e.message)}
 };
 let pairUntil=0;

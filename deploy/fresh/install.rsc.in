@@ -17,12 +17,16 @@
   :if (172.29.253.1 in $prefix || $base in 172.29.253.0/29) do={:error "172.29.253.0/29 overlaps a route"}
  }
  :local routes [/ip/route/find where active and routing-table="main" and dst-address=0.0.0.0/0]
- :if ([:len $routes]!=1) do={:error "need one active main default route"}
- :local routeGW [/ip/route/get $routes immediate-gw]
- :if ([:len $routeGW]!=1) do={:error "no unique default gateway"}
- :local wan [:tostr $routeGW]
- :local sep [:find $wan "%"]
- :if ([:typeof $sep]="num") do={:set wan [:pick $wan ($sep+1) [:len $wan]]}
+ :local wan ""
+ :foreach rr in=$routes do={
+  :local routeGW [/ip/route/get $rr immediate-gw]
+  :if ([:typeof $routeGW]="array" && [:len $routeGW]!=1) do={:error "no unique default gateway"}
+  :local viaIf [:tostr $routeGW]
+  :local sep [:find $viaIf "%"]
+  :if ([:typeof $sep]="num") do={:set viaIf [:pick $viaIf ($sep+1) [:len $viaIf]]}
+  :if ([:len $viaIf]=0 || ([:len $wan]>0 && $wan!=$viaIf)) do={:error "ambiguous main WAN; no changes"}
+  :set wan $viaIf
+ }
  :if ([:len [/interface/find where name=$wan and running]]!=1 || !($wan~"^[A-Za-z0-9_-]+\$") || [:len $wan]>48) do={:error "check WAN interface"}
  :if ([:typeof $client]!="ip") do={
   :foreach u in=[/user/active/find] do={
@@ -108,6 +112,7 @@
   @BOOT@
   :if ([:len [/file/find where name="xbox-state/node-sources.json"]]!=1 || [:len [/file/find where name="xbox-state/management.pem"]]!=1) do={:error "incomplete state"}
   :put ("OK: https://172.29.253.2:18443/dashboard/  client=" . $client . " WAN=" . $wan)
+  :put "RouterOS management: https://172.29.253.2:18443/routeros/"
   :put "Administrator token is in Container / Envs / xbox-proxy / XBOX_DOWNLOAD_PROXY_ADMIN_TOKEN"
  } on-error={
   :put ("Installation stopped at " . $phase)

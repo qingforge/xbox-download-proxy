@@ -838,6 +838,18 @@ input[type=radio],input[type=checkbox]{width:16px;height:16px;flex-shrink:0}
 #planBridge{display:grid;gap:9px;border-top:1px solid var(--border);padding-top:12px}
 #planBridge[hidden],.dnsPoolSelect[hidden]{display:none}
 #bridgeStatus{font-size:13px;overflow-wrap:anywhere}
+#nativeNav{display:inline-flex;align-items:center;text-decoration:none;color:var(--brand-text);flex-shrink:0}
+#primary:has(#nativeNav:not([hidden])){min-width:0;overflow-x:auto}
+#nativePanel a{color:var(--brand-text);font-weight:600;text-decoration:none}
+#nativePanel a:hover{text-decoration:underline}
+#nativePanel .card-head,#nativePanel .card-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#nativePanel .nativeLinks{display:flex;gap:10px 24px;flex-wrap:wrap}
+#nativePanel .nativeFacts{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:16px;margin:0 0 18px}
+.nativeFacts dt{font-size:13px;color:var(--muted)}
+.nativeFacts dd{margin:4px 0 0;font-weight:600;overflow-wrap:anywhere}
+#nativePanel .table-wrap{overflow:auto}
+#nativePanel table{min-width:560px}
+#nativePanel .nativeLinks,#nativeNotice{margin-top:12px}
 </style>
 </head>
 <body>
@@ -864,6 +876,7 @@ input[type=radio],input[type=checkbox]{width:16px;height:16px;flex-shrink:0}
  <button class="nav-btn" data-view="nodes"><i class="ic database"></i>节点库</button>
  <button class="nav-btn" data-view="center"><i class="ic gauge"></i>测速中心</button>
  <button class="nav-btn" data-view="downloads"><i class="ic activity"></i>下载监测</button>
+ <a id="nativeNav" href="/routeros/" class="nav-btn" hidden>RouterOS 管理</a>
  <button class="nav-btn" data-view="system" id="sysNav"><i class="ic settings"></i>系统设置</button>
  </nav>
  <span id="connState">连接中</span>
@@ -966,7 +979,7 @@ input[type=radio],input[type=checkbox]{width:16px;height:16px;flex-shrink:0}
    <textarea readonly id="planCode" spellcheck="false" wrap="off" aria-label="域名或命令内容"></textarea>
    <div class="spread"><span id="planFeedback" role="status"></span><div class="flex"><button class="outline" id="planDownload">下载文件</button><button class="primary" id="planCopy">复制内容</button></div></div>
    <p class="quiet">复制和下载只生成文本。接入前请确认解析入口、可信来源和 Fake-IP 排除规则。</p>
-   <div class="quiet"><span id="routerHint" hidden>打开 <a href="/routeros/">RouterOS 管理 ↗</a>，从已保存的策略选择域名。</span></div>
+   <div class="quiet"><span id="routerHint" hidden>打开 <a href="/routeros/#ruleControl">RouterOS 管理 ↗</a>，从已保存的策略选择域名。</span></div>
    <div id="planBridge" hidden><strong>通过 RouterOS 桥接执行</strong>
     <div id="bridgeStatus" role="status"></div>
     <div class="flex"><button id="bridgePreview" class="outline">读取路由器差异</button><button id="bridgeApply" class="primary" disabled>确认执行</button></div>
@@ -1177,6 +1190,31 @@ input[type=radio],input[type=checkbox]{width:16px;height:16px;flex-shrink:0}
         <div class="card-foot"><span>至少保留 1 条启用线路；多线停用至仅剩 1 条时自动切换为单线节点优选策略。</span><span>健康线路间防抖保持期：5 分钟（挑战者须同时快 20% 且高 20 Mbps）。</span></div>
       </div>
 
+      <div class="card" id="nativePanel" hidden>
+        <div class="card-head">
+          <div><h2>RouterOS 管理</h2><small class="muted" id="nativeSummary"></small></div>
+          <div class="row"><span class="pill" id="nativeBadge" role="status">正在连接</span>
+            <button id="nativeRefresh" type="button">刷新状态</button>
+            <a href="/routeros/">打开管理台 →</a>
+          </div>
+        </div>
+        <div class="card-body">
+          <dl class="nativeFacts" id="nativeFacts"></dl>
+          <div class="table-wrap" id="nativeTable" hidden><table>
+          <thead><tr><th>出口接口</th><th>运行状态</th><th>接口地址</th><th>下行 / 上行</th><th>代理源地址</th></tr></thead>
+          <tbody id="nativeLines"></tbody></table></div>
+          <p id="nativeNotice" class="muted"></p>
+          <div class="nativeLinks">
+            <a href="/routeros/#bootControl">容器与自启</a>
+            <a href="/routeros/#networkControl">测试访问</a>
+            <a href="/routeros/#ruleControl">转发规则与清理</a>
+            <a href="/routeros/#updates">在线升级</a>
+            <a href="/routeros/#history">操作记录</a>
+          </div>
+        </div>
+        <div class="card-foot"><span id="nativeLast"></span><span>在管理台预览并确认后才会写入</span></div>
+      </div>
+      <div id="legacyRouter" hidden>
       <div class="card">
         <div class="card-head">
           <div>
@@ -1193,7 +1231,7 @@ input[type=radio],input[type=checkbox]{width:16px;height:16px;flex-shrink:0}
         <div class="table-wrap">
           <table>
             <thead><tr><th>WAN / PPPoE 接口</th><th>拨号状态</th><th>公网 IP</th><th>在线时长</th><th>物理口下行 / 上行</th><th>对应源 IP / 路由表</th><th>受控白名单操作</th></tr></thead>
-            <tbody id="rosWansBody"><tr><td colspan="7" class="muted">等待 RouterOS 桥接脚本上报（部署见 deploy/routeros-bridge.rsc）。</td></tr></tbody>
+            <tbody id="rosWansBody"><tr><td colspan="7" class="muted">等待多线桥接上报。</td></tr></tbody>
           </table>
         </div>
         <div class="card-foot"><span id="rosTelemetryMeta">容器内不保存 RouterOS 密码或 SSH 私钥</span><span>白名单仅限：重拨单条 PPPoE（防断网保护）、切换单条策略路由、重启容器</span></div>
@@ -1231,6 +1269,7 @@ input[type=radio],input[type=checkbox]{width:16px;height:16px;flex-shrink:0}
           <pre id="rosCliOut" class="mono" style="background:var(--panel-alt);padding:12px;border-radius:8px;overflow:auto;margin:0;white-space:pre-wrap">点击「生成 RouterOS v7 CLI」生成幂等的多线策略路由与容器环境变量命令，粘贴至 WinBox Terminal 复核执行。</pre>
         </div>
       </details>
+      </div>
     </section>
 
     <!-- 游戏平台规则 -->
@@ -1455,7 +1494,7 @@ async function apiFetch(path, opts = {}) {
 }
 
 // Navigation
-document.querySelectorAll(".nav-btn").forEach(btn => {
+document.querySelectorAll("button.nav-btn").forEach(btn => {
   btn.onclick = () => {
     activeView = btn.dataset.view;
     document.querySelectorAll(".nav-btn").forEach(b => b.removeAttribute("aria-current"));
@@ -1616,6 +1655,9 @@ function renderAll(d) {
   $("btnPreviewImportCfg").disabled = !canEdit;
 
   const nativeAdmin=cachedRole==="admin" && document.documentElement?.dataset?.native==="1";
+  $("nativeNav").hidden=!nativeAdmin;
+  $("nativePanel").hidden=!nativeAdmin;
+  $("legacyRouter").hidden=isNativeRouter();
   if($("routerConsole"))$("routerConsole").hidden=!nativeAdmin;
   if($("routerHint"))$("routerHint").hidden=!nativeAdmin;
   setTxt("sysRoleBadge", ({admin:"管理员",operator:"操作员",viewer:"只读用户"})[cachedRole]||cachedRole);
@@ -1917,6 +1959,50 @@ function renderAuditTable(audits) {
 }
 $("auditSearch").oninput = () => { if (lastStatus) renderAuditTable(lastStatus.Audits || []); };
 
+const isNativeRouter=()=>document.documentElement?.dataset?.native==="1";
+let nativeSerial=0;
+async function loadNativeRouter(){
+  const serial=++nativeSerial;
+  $("legacyRouter").hidden=true;
+  $("nativePanel").hidden=cachedRole!=="admin";
+  if(cachedRole!=="admin")return;
+  $("nativeRefresh").disabled=true;
+  let data;
+  try{
+    data=await apiFetch("/routeros/status",{method:"POST",json:{},signal:AbortSignal.timeout(5000)});
+  }catch(e){
+    if(serial===nativeSerial)renderNativeRouter(null,e.status===403?"管理权限已失效，请重新登录。":"无法读取管理状态，请检查管理连接后重试。");
+    return;
+  }finally{if(serial===nativeSerial)$("nativeRefresh").disabled=false}
+  if(serial===nativeSerial&&cachedRole==="admin")renderNativeRouter(data);
+}
+function renderNativeRouter(data,error){
+  const {Config:c={},Metrics:m={},Last,Online}=data||{};
+  const online=Online===true&&m.State==="running";
+  const badge=$("nativeBadge");
+  badge.textContent=error?"读取失败":!Online?"桥接离线":online?"桥接在线":"容器异常";
+  badge.className=online?"pill":"pill muted";
+  setTxt("nativeSummary",data?[c.Router,m.Version&&"RouterOS "+m.Version,c.Container,m.AppVersion].filter(Boolean).join(" · "):"");
+  setTxt("nativeLast",Last>0?"最近上报 "+new Date(Last).toLocaleString("zh-CN",{hour12:false}):"尚未收到上报");
+  const facts=[["绑定出口",c.WAN],["容器自启",m.Auto==="true"?"已开启":m.Auto==="false"?"已关闭":"—"],
+    ["处理器负载",m.CPU&&m.CPU+"%"],["可用内存",m.Free&&fmtBytes(Number(m.Free))],["项目转发规则",m.Rules]];
+  $("nativeFacts").replaceChildren(...(online?facts:[]).map(([k,v])=>{
+    const x=make("div");x.append(make("dt",k),make("dd",v||"—"));return x
+  }));
+  const wans=online&&Array.isArray(m.WANs)?m.WANs:[];
+  const rate=b=>Number.isFinite(b)?fmtSpeed(b/1e6):"—";
+  $("nativeTable").hidden=!online;
+  $("nativeLines").replaceChildren(...(online?(wans.length?wans:[{Name:c.WAN}]):[]).map(line=>{
+    const tr=make("tr");
+    for(const value of [line.Name,line.Running===true?"在线":line.Running===false?"离线":"未上报",line.Address,
+      rate(line.RxBps)+" / "+rate(line.TxBps),line.Name===c.WAN?c.Source:""])tr.append(make("td",value||"—"));
+    return tr
+  }));
+  setTxt("nativeNotice",error||(!online?"写入已锁定。请在管理台检查连接、容器标识和最近上报。":
+    (Number(m.Kernel)>0?"网关有内核故障记录，建议保持自启关闭。 ":"")+
+    (wans.length?"接口速率来自最近两次上报。只有标注代理源地址的出口供本实例使用。":"当前脚本只上报绑定出口，未提供接口实况。")));
+}
+$("nativeRefresh").onclick=()=>loadNativeRouter();
 function renderRouterOS() {
   const r = cachedROS;
   const canAdmin = !!(lastStatus?.Controls && cachedRole === "admin");
@@ -1924,7 +2010,7 @@ function renderRouterOS() {
   if (!r || !r.enabled) {
     badge.textContent = "未启用";
     badge.className = "pill muted";
-    setTxt("rosHostSummary", "未配置 XBOX_DOWNLOAD_PROXY_ROS_PEER / ROS_TOKEN。部署 deploy/routeros-bridge.rsc 后即可零凭据读取 RouterOS 多线。");
+    setTxt("rosHostSummary", "当前实例未连接多线桥接。RouterOS 一键安装版使用内置管理台。");
     $("btnRosRestartProxy").disabled = true;
     $("rosIntentNotice").hidden = true;
     return;
@@ -2025,6 +2111,8 @@ async function loadViewData(view) {
     if(view==="preference"){await dnsLoad()} else if (view === "nodes") {
       await loadCatalog().catch(e=>showNotice(e.message,"error"));
     } else if (view === "lines") {
+      if(isNativeRouter())return await loadNativeRouter();
+      $("legacyRouter").hidden=false;
       cachedROS = await apiFetch("/api/v1/routeros/status").catch(() => null);
       renderRouterOS();
     } else if (view === "platforms") {
@@ -2924,6 +3012,7 @@ function forwardingText(s,selected,kind,source){
 function bindPlanBridge(snapshot){
  const box=$("planBridge"),preview=$("bridgePreview"),apply=$("bridgeApply"),url="/api/v1/routeros/dns-plan";
  if(typeof apiFetch!=="function"||!box)return ()=>{};
+ if(typeof isNativeRouter==="function"&&isNativeRouter()){box.hidden=true;return ()=>{}}
  let timer,serial=0,ready="";
  const stop=()=>{clearTimeout(timer);serial++;ready="";apply.disabled=preview.disabled=true};
  $("forwardPlan").onclose=stop;

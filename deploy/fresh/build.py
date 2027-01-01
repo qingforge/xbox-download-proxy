@@ -33,6 +33,7 @@ agent=agent.replace('    :local state "mismatch"','''    :local ident [:tostr [/
     :if ([:len [/file/find where name="xbox-state/upgrade-status.txt"]]=1) do={:set lastChange [/file/get [find where name="xbox-state/upgrade-status.txt"] contents]}
     :local state "mismatch"''')
 agent=agent.replace(':local stats {',':local stats {"Upgrade"=$lastChange;"AppVersion"=$appVersion;')
+agent=agent.replace('    :local body {"Endpoint"',(here/'links.inc').read_text()+'    :local body {"Endpoint"',1)
 agent=agent.replace('        :if ($op="install" ||', (here/'upgrade.inc').read_text().replace('@VERIFY@',(here/'check.inc').read_text())+'        :if ($op="install" ||',1).replace('        :set success true','        }\n        :set success true',1)
 def render(template,values):
     text=template.read_text()

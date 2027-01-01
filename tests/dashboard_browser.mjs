@@ -256,6 +256,64 @@ try{
  assert.equal(await p.evaluate(()=>sessionStorage.getItem("xdp_token")),null)
  await login('viewer-test');await p.waitForSelector('#sysQueue');await nav("system");assert.ok(await p.isDisabled("#btnSaveSys"))
  await nav("center");assert.ok(await p.isDisabled("#startJob"))
+ await nav("system")
+ await p.click('#btnClearToken');await p.waitForSelector('#btnSaveToken:enabled')
+ await login(token);await p.waitForSelector('#sysQueue')
+ await p.setViewportSize({width:1487,height:1058})
+ // Local admin session, embedded pages and simulated RouterOS receipts.
+ const consolePage=fs.readFileSync('internal/rosconsole/index.html','utf8')
+ const nativePage=fs.readFileSync('dashboard.html','utf8').replace('data-native="0"','data-native="1"')
+ const bridge={
+  Online:true,Last:Date.now(),Domains:['assets1.xboxlive.cn'],Events:[],
+  Config:{Router:'172.29.253.1',Proxy:'172.29.253.2',Client:'192.168.1.2',WAN:'wan-one',Source:'172.29.253.3',Container:'xbox-proxy',Interface:'veth-xbox'},
+  Metrics:{Version:'7.25.2',State:'running',AppVersion:'v1.2.1',Auto:'false',CPU:'3',Free:'524288000',Memory:'5242880',Rules:'0',Test:'0',Firewall:'0',Uptime:'3d2h',
+    WANs:[{Name:'wan-one',Address:'192.0.2.1',Running:true,RxBps:20e6,TxBps:1e6},{Name:'wan-two',Running:false}]}
+ }
+ const plans=[]
+ await p.route(origin+'/dashboard/',route=>route.fulfill({contentType:'text/html',body:nativePage}))
+ await p.route(origin+'/routeros/**',route=>{
+  const req=route.request(),path=new URL(req.url()).pathname
+  if(path==='/routeros/')return route.fulfill({contentType:'text/html',body:consolePage})
+  if(req.method()!=='POST'||req.headers().authorization!=='Bearer '+token) return route.fulfill({status:403})
+  if(path==='/routeros/status')return route.fulfill({json:bridge})
+  if(path==='/routeros/plan'){
+   const q=req.postDataJSON()
+   plans.push(q)
+   bridge.Job={ID:'job'+plans.length,Action:q.Action,Preview:!q.Confirm,Count:1,Expires:Date.now()+30000,State:q.Confirm?'succeeded':'ready'}
+   return route.fulfill({json:bridge.Job})
+  }
+  err.push('unexpected native '+path);return route.abort()
+ })
+ await p.goto('about:blank')
+ await p.goto(origin+'/dashboard/#lines')
+ await p.waitForSelector('#nativeBadge:text("桥接在线")')
+ await snap('native-desktop')
+ assert.ok(await p.isHidden('#legacyRouter'))
+ assert.equal(await p.locator('#nativeLines tr').count(),2)
+ await p.setViewportSize({width:390,height:844});await snap('native-mobile')
+ await p.click('#nativePanel a[href="/routeros/#networkControl"]')
+ await p.waitForSelector('#macBtn:enabled')
+ assert.ok(await p.isHidden('#login'))
+ assert.equal(plans.length,0)
+ await p.click('#macBtn')
+ await p.waitForSelector('#confirm:enabled')
+ assert.equal(plans[0].Confirm,'')
+ assert.equal(plans[0].Action,'pause-test')
+ p.once('dialog',dialog=>dialog.accept())
+ await p.click('#confirm')
+ await p.waitForSelector('#stage:text("路由器已确认")')
+ assert.equal(plans[1].Confirm,'job1')
+ bridge.Online=false
+ await p.waitForSelector('#online:text("桥接离线")')
+ assert.ok(await p.isDisabled('#bootBtn'))
+ assert.ok(await p.isDisabled('#macBtn'))
+ await p.click('#proxy')
+ await p.waitForSelector('#nativeBadge:text("桥接离线")')
+ await p.click('#nativeNav')
+ await p.waitForSelector('#online:text("桥接离线")')
+ assert.equal(plans.length,2)
+ assert.ok(!posts.some(x=>x.startsWith('/api/v1/routeros/')))
+ console.log('native navigation, session, preview, confirmation and offline lock passed')
  assert.deepEqual(err,[])
  console.log('browser passed',posts.length)
 }finally{

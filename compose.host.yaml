@@ -1,7 +1,7 @@
 name: xbox-download-proxy-host
 services:
   proxy:
-    image: ${XBOX_DOWNLOAD_PROXY_IMAGE:-ghcr.io/qingforge/xbox-download-proxy:v1.2.0}
+    image: ${XBOX_DOWNLOAD_PROXY_IMAGE:-ghcr.io/qingforge/xbox-download-proxy:v1.2.1}
     network_mode: host
     read_only: true
     user: "65534:65534"

@@ -11,7 +11,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-ORIGIN = "https://github.com/qingforge/xbox-download-proxy/releases/download"
+ORIGIN = "https://api.github.com/repos/qingforge/xbox-download-proxy/releases"
 
 
 def chain(data):
@@ -26,7 +26,13 @@ def command(version, name, script):
     file = f"xbox-{name}.rsc"
     return (
         '{ :if ([:len [/file/find where name="'+file+'"]]>0) do={:error "inspect existing script"}; '
-        f':local got [/tool/fetch url="{ORIGIN}/{version}/{name}.rsc" check-certificate=yes http-max-redirect-count=4 output=user as-value]; '
+        f':local root "{ORIGIN}"; '
+        f':local listing [/tool/fetch url=($root . "/tags/{version}") http-header-field="User-Agent: RouterOS" check-certificate=yes http-max-redirect-count=0 output=user as-value]; '
+        ':local releaseData [:deserialize from=json value=($listing->"data") options=json.no-string-conversion]; '
+        ':local assetId ""; '
+        f':foreach item in=($releaseData->"assets") do={{:if (($item->"name")="{name}.rsc") do={{:set assetId [:tostr ($item->"id")]}}}}; '
+        f':if (($releaseData->"tag_name")!="{version}" || !($assetId~"^[0-9]+\\$")) do={{:error "missing script"}}; '
+        ':local got [/tool/fetch url=($root . "/assets/" . $assetId) http-header-field="Accept: application/octet-stream,User-Agent: RouterOS" check-certificate=yes http-max-redirect-count=4 output=user as-value]; '
         ':local code ($got->"data"); '
         ':if ([:convert $code from=raw transform=sha512 to=hex]!="'+digest+'") do={:error "script integrity"}; '
         '/file/add name='+file+' contents=$code; '

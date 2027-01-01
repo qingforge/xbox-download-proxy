@@ -1,9 +1,22 @@
 :if ($op="upgrade") do={
     :set msg "release lookup failed"
-    :local origin "https://github.com/qingforge/xbox-download-proxy/releases"
-    :local info [/tool/fetch url=($origin . "/latest/download/routeros.json") check-certificate=yes http-max-redirect-count=4 output=user as-value]
-    :local data [:deserialize from=json value=($info->"data") options=json.no-string-conversion]
+    :local origin "https://api.github.com/repos/qingforge/xbox-download-proxy/releases"
+    :local record [/tool/fetch url=($origin . "/latest") check-certificate=yes http-header-field="User-Agent: RouterOS" http-max-redirect-count=0 output=user as-value]
+    :local latest [:deserialize from=json value=($record->"data") options=json.no-string-conversion]
     :local arch [/system/resource/get architecture-name]
+    :local metaId ""
+    :local tarId ""
+    :foreach asset in=($latest->"assets") do={
+        :local assetId [:tostr ($asset->"id")]
+        :if ($assetId~"^[0-9]+\$") do={
+            :if (($asset->"name")="routeros.json") do={:set metaId $assetId}
+            :if (($asset->"name")=("xbox-" . $arch . ".tar")) do={:set tarId $assetId}
+        }
+    }
+    :if ([:len $metaId]=0 || [:len $tarId]=0) do={:error "incomplete release"}
+    :local info [/tool/fetch url=($origin . "/assets/" . $metaId) http-header-field="Accept: application/octet-stream,User-Agent: RouterOS" check-certificate=yes http-max-redirect-count=4 output=user as-value]
+    :local data [:deserialize from=json value=($info->"data") options=json.no-string-conversion]
+    :if (($latest->"tag_name")!=($data->"version")) do={:error "version mismatch"}
     :local rel ($data->"version")
     :local fmt ($data->"format")
     :local item ($data->$arch)
@@ -62,7 +75,7 @@
         :do {
             :set msg "release download failed"
             /file/set $fid contents=("downloading " . $rel)
-            :local got [/tool/fetch url=($origin . "/download/" . $rel . "/xbox-" . $arch . ".tar") dst-path=$stageFile check-certificate=yes http-max-redirect-count=4 as-value]
+            :local got [/tool/fetch url=($origin . "/assets/" . $tarId) http-header-field="Accept: application/octet-stream,User-Agent: RouterOS" dst-path=$stageFile check-certificate=yes http-max-redirect-count=4 as-value]
             :set msg "image verification failed"
             @VERIFY@
             $verify $stageFile $bytes $hash

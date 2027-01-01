@@ -304,3 +304,41 @@ ctx.document.getElementById('rosCliLines').value = '172.24.8.3 pppoe-ct to-ct �
 await ui('btnGenRosCli').onclick();
 assert(ui('rosCliOut').textContent.includes('/interface/veth/set'));
 console.log('RouterOS multi-WAN telemetry, intent queue and CLI generator UI checks passed');
+
+// The one-click installer provides the native console, not the separate WAN bridge.
+ctx.document.documentElement.dataset.native='1';
+let online=true,allowed=true,modern=false;
+const nativeCalls=[];
+ctx.fetch=async(path,opts)=>{
+  nativeCalls.push(path);
+  assert.equal(path,'/routeros/status');
+  assert.equal(opts.method,'POST');
+  assert.equal(opts.body,'{}');
+  return {ok:allowed,status:allowed?200:403,text:async()=>JSON.stringify({
+    Online:online, Last:Date.now(),Config:{WAN:'bound',Router:'192.168.1.1',Source:'172.24.8.3'},
+    Metrics:{State:'running',Auto:'false',AppVersion:'v1.2.0',CPU:'1',Free:'524288',Rules:'0',
+      WANs:modern?[{Name:'bound',Running:true,RxBps:2e6,TxBps:0},{Name:'secondary',Running:false}]:undefined}
+  })};
+};
+await evaluate('loadViewData("lines")');
+assert.equal(ui('legacyRouter').hidden,true);
+assert.equal(ui('nativePanel').hidden,false);
+assert.equal(ui('nativeBadge').textContent,'桥接在线');
+assert.equal(ui('nativeLines').children[0].children[1].textContent,'未上报');
+modern=true;
+await ui('nativeRefresh').onclick();
+assert.equal(ui('nativeLines').children.length,2);
+assert.equal(ui('nativeLines').children[0].children[4].textContent,'172.24.8.3');
+assert.equal(ui('nativeLines').children[1].children[4].textContent,'—');
+online=false;
+await ui('nativeRefresh').onclick();
+assert.equal(ui('nativeBadge').textContent,'桥接离线');
+assert.equal(ui('nativeLines').children.length,0);
+allowed=false;
+await ui('nativeRefresh').onclick();
+assert.equal(ui('nativeBadge').textContent,'读取失败');
+await evaluate('cachedRole="viewer";loadViewData("lines")');
+assert.equal(ui('nativePanel').hidden,true);
+assert.equal(nativeCalls.length,4);
+assert(!html.includes('deploy/routeros-bridge.rsc'));
+console.log('Native management, legacy agent, multiple interfaces, offline and permissions passed');

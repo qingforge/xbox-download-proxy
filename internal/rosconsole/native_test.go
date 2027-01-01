@@ -48,6 +48,7 @@ func TestNativeAccessAndPreview(t *testing.T) {
 	var a receipt
 	a.Endpoint = c.Proxy + ":1053"
 	a.Metrics.State = "running"
+	a.Metrics.Links = "wan-a|true|192.0.2.1|100|20;wan-b|false|||;"
 	for _, w := range []*httptest.ResponseRecorder{
 		call("status", c.Client, "", false, true, true, nil), call("status", c.Client, "", true, false, true, nil),
 		call("status", c.Client, "", true, true, false, nil), call("status", c.Router, "", true, true, true, nil),
@@ -71,7 +72,11 @@ func TestNativeAccessAndPreview(t *testing.T) {
 	if web("plan", request{Action: "cleanup"}).Code != 409 || bridge(a).Code != 200 {
 		t.Fatal("offline guard")
 	}
-	for _, action := range []string{"start", "stop", "enable"} {
+	status := web("status", nil).Body.String()
+	if !strings.Contains(status, `"Name":"wan-a"`) || strings.Contains(status, `"Links"`) {
+		t.Fatal("expected only decoded counters")
+	}
+	for _, action := range []string{"start", "stop", "enable", "redial_wan", "switch_route"} {
 		if web("plan", request{Action: action}).Code != 409 {
 			t.Fatal(action)
 		}

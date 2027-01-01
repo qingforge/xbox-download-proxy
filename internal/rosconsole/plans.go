@@ -16,6 +16,8 @@ import (
 )
 
 type metrics struct {
+	Links                                                                                                        string      `json:",omitempty"`
+	WANs                                                                                                         []wanSample `json:",omitempty"`
 	AppVersion, Upgrade, State, Auto, Version, Uptime, Seconds, CPU, Free, Memory, Kernel, Firewall, Test, Rules string
 }
 type request struct {
@@ -319,6 +321,8 @@ func (s *console) agent(w http.ResponseWriter, r *http.Request) {
 		if s.stats.State != "" && s.stats.State != a.Metrics.State {
 			s.audit("容器状态 " + s.stats.State + " → " + a.Metrics.State)
 		}
+		a.Metrics.WANs = wanSamples(a.Metrics.Links, s.stats.WANs, now-prev)
+		a.Metrics.Links = ""
 		s.stats = a.Metrics
 		s.last = time.Now()
 	}

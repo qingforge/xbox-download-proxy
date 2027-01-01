@@ -10,7 +10,15 @@
  @VERIFY@
  :local phase "download"
  :onerror e in={
-  :local info [/tool/fetch url=("https://github.com/qingforge/xbox-download-proxy/releases/download/@VERSION@/xbox-" . $arch . ".tar") dst-path=xbox.tar check-certificate=yes http-max-redirect-count=4 as-value]
+  :local origin "https://api.github.com/repos/qingforge/xbox-download-proxy/releases"
+  :local record [/tool/fetch url=($origin . "/tags/@VERSION@") check-certificate=yes http-header-field="User-Agent: RouterOS" http-max-redirect-count=0 output=user as-value]
+  :local listing [:deserialize from=json value=($record->"data") options=json.no-string-conversion]
+  :local tarId ""
+  :foreach asset in=($listing->"assets") do={
+   :if (($asset->"name")=("xbox-" . $arch . ".tar")) do={:set tarId [:tostr ($asset->"id")]}
+  }
+  :if (($listing->"tag_name")!="@VERSION@" || !($tarId~"^[0-9]+\$")) do={:error "missing architecture"}
+  :local info [/tool/fetch url=($origin . "/assets/" . $tarId) http-header-field="Accept: application/octet-stream,User-Agent: RouterOS" dst-path=xbox.tar check-certificate=yes http-max-redirect-count=4 as-value]
   :set phase "verify"
   $verify "xbox.tar" $sizeBytes $expected
   :set phase "extract"
