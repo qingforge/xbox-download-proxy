@@ -1,5 +1,7 @@
 **
 !Dockerfile
+!state/
+!state/.keep
 !dist/
 dist/*
 !dist/xbox-download-proxy-amd64

@@ -64,3 +64,17 @@ get("host").onclick();change("count","2");
 change("source1",get("field-listen").value);
 assert.equal(get("code").value,"");
 console.log("Offline assistant checks passed");
+for (const mode of ['ssh','winbox']){
+ get(mode).onclick();change('count','0')
+ change('dnsMode','conditional');change('network','192.168.50.0/24')
+ assert.ok(get('code').value.includes('conditional'))
+ assert.ok(get('code').value.includes('192.168.50.0/24'))
+ assert.ok(!get('code').value.includes('/ip/'))
+ change('network','0.0.0.0/0');assert.equal(get('code').value,'')
+ change('network','192.168.50.1/32');change('dnsMode','standalone')
+ assert.ok(get('code').value.includes('standalone'))
+ change('dnsMode','benchmark');assert.ok(get('code').value.includes('benchmark'))
+ change('mount','unsafe";');assert.equal(get('code').value,'')
+ change('mount','xbox-state')
+}
+console.log('Offline DNS assistant checks passed')

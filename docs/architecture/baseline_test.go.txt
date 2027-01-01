@@ -1,0 +1,95 @@
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	sel "github.com/qingforge/xbox-download-proxy/selector"
+	"net/http"
+	"net/netip"
+	"testing"
+	"time"
+)
+
+// Characterization only. These assertions describe the old behavior, not desired behavior.
+func TestBaselineSingle(t *testing.T) {
+	old := names
+	defer func() { names = old }()
+	for _, id := range []string{"direct", "line-1"} {
+		names = []string{id}
+		s := fixture()
+		s.routes.cached = ranking{Order: names}
+		calls := 0
+		orig := s.open
+		s.open = func(c context.Context, w, h, m, u string, headers http.Header) (*http.Response, netip.Addr, error) {
+			calls++
+			if calls == 1 {
+				return nil, netip.Addr{}, errors.New("first dial failed")
+			}
+			return orig(c, w, h, m, u, headers)
+		}
+		a := get(s, benchHost).Code
+		b := get(s, benchHost).Code
+		t.Logf("%s first=%d second=%d opens=%d", id, a, b, calls)
+		if a != 503 || b != 206 || calls != 2 {
+			t.Fatal("baseline changed")
+		}
+	}
+}
+func TestBaselineOldScan(t *testing.T) {
+	s := fixture()
+	d := newDashboard()
+	d.controls = true
+	s.dashboard = d
+	s.routes.dashboard = d
+	start := make(chan struct{})
+	release := make(chan struct{})
+	s.routes.probe = func(ctx context.Context) []sel.Candidate {
+		old := configFrom(ctx).Resolver
+		close(start)
+		<-release
+		if old != "" {
+			t.Error("unexpected start config")
+		}
+		now := time.Now()
+		c := sel.Candidate{Path: sel.Path{WAN: "line-3", IP: netip.MustParseAddr("192.0.2.4")}, Verified: true, Expires: now.Add(time.Minute)}
+		for i := 3; i > 0; i-- {
+			c.Samples = append(c.Samples, sel.Sample{At: now.Add(-time.Duration(i) * time.Second), Status: 206, RangeOK: true, SameObject: true, Bytes: 1000000, Elapsed: time.Second})
+		}
+		return []sel.Candidate{c}
+	}
+	if postCommand(s, "test", nil) != 202 {
+		t.Fatal("scan")
+	}
+	<-start
+	s.routes.mu.Lock()
+	done := s.routes.scan
+	s.routes.mu.Unlock()
+	cfg := defaults()
+	cfg.Resolver = resolvers[0]
+	data, _ := json.Marshal(cfg)
+	code := postCommand(s, "save", func(r *http.Request) { r.Header.Set("X-Dashboard-Settings", base64.StdEncoding.EncodeToString(data)) })
+	close(release)
+	<-done
+	t.Logf("save=%d old scan re-populated ranking=%v", code, s.routes.cached.Order)
+	if code != 200 || d.config().Resolver != resolvers[0] || s.routes.cached.Rates["line-3"] != 8 {
+		t.Fatal("baseline changed")
+	}
+}
+func TestBaselineScope(t *testing.T) {
+	s := fixture()
+	orig := s.open
+	s.open = func(c context.Context, w, h, m, u string, headers http.Header) (*http.Response, netip.Addr, error) {
+		if h == benchHost && w == "line-1" {
+			return nil, netip.Addr{}, errors.New("one host unavailable")
+		}
+		return orig(c, w, h, m, u, headers)
+	}
+	a, b := get(s, benchHost), get(s, "dlassets.xboxlive.cn")
+	key := "Xbox-Download-Proxy-Connection"
+	t.Logf("after host A first dial fails, A=%s B=%s", a.Header().Get(key), b.Header().Get(key))
+	if a.Header().Get(key) != "line-3" || b.Header().Get(key) != "line-3" {
+		t.Fatal("baseline changed")
+	}
+}

@@ -1,0 +1,121 @@
+# Private pairing file. Import once after uploading console-ca.crt.
+{
+    :if ([:len [/system/script/find where name="xbox-local-agent"]]>0 || [:len [/system/scheduler/find where name="xbox-local-agent"]]>0 || [:len [/system/scheduler/find where name="xbox-dns-agent" and !disabled]]>0) do={:error "existing agent"}
+    :if ([:len [/container/find where name="@CONTAINER@" and image-id="@IMAGE@" and interface="@VETH@" and privileged=no]]!=1) do={:error "wrong target"}
+    :if ([:len [/ip/address/find where address~"^@ROUTER_RE@/" and !disabled]]=0) do={:error "check router source IP"}
+    :if ([:len [/certificate/find where fingerprint="@FP@"]]=0) do={/certificate/import file-name=console-ca.crt passphrase="" trusted=no trust-store=fetch}
+    :local caid [/certificate/find where fingerprint="@FP@" and trust-store=fetch]
+    :if ([:len $caid]!=1) do={:error "untrusted certificate"}
+    /certificate/set $caid trusted=yes
+    :if ([:len [/certificate/find where fingerprint="@FP@" and trusted and trust-store=fetch]]!=1) do={:error "check dedicated certificate fingerprint and trust-store"}
+}
+/system/script/add name="xbox-local-agent" policy=read,write,test dont-require-permissions=no comment="xbox-console-@MARK@" source={
+    :if ([:len [/system/script/job/find where script="xbox-local-agent"]]>1) do={:return 0}
+    :local serverIP "@IP@"
+    :local dnsPort "1053"
+    :local endpoint ($serverIP . ":" . $dnsPort)
+    :local url "https://@CLIENT@:19443/agent"
+    :local hdr "X-DNS-Bridge-Token: @TOKEN@,Content-Type: application/json"
+    :local cid [/container/find where name="@CONTAINER@" and image-id="@IMAGE@" and interface="@VETH@" and privileged=no]
+    :local state "mismatch"
+    :local boot "unknown"
+    :local mem "-"
+    :if ([:len $cid]=1) do={
+        :set state "transition"
+        :set boot [:tostr [/container/get $cid start-on-boot]]
+        :if ([/container/get $cid running]) do={:set state "running"; :set mem [:tostr [/container/get $cid memory-current]]}
+        :if ([/container/get $cid stopped]) do={:set state "stopped"}
+    }
+    :local kernelCount [:len [/log/find where topics~"critical" and message~"^kernel failure in previous boot"]]
+    :local tlsList "xbox-check-@MARK@"
+    :local pauseID "xbox-pause-@MARK@"
+    :local tlsCount [:len [/ip/firewall/address-list/find where list=$tlsList]]
+    :local pauseCount [:len [/ip/firewall/filter/find where comment=$pauseID]]
+    :local ruleCount [:len [/ip/dns/static/find where comment~"^xbox-download-proxy-dns-"]]
+    :local stats {"Seconds"=[:tostr ([:tonsec [/system/resource/get uptime]]/1000000000)];"State"=$state;"Auto"=$boot;"Version"=[:tostr [/system/resource/get version]];"Uptime"=[:tostr [/system/resource/get uptime]];"CPU"=[:tostr [/system/resource/get cpu-load]];"Free"=[:tostr [/system/resource/get free-memory]];"Memory"=$mem;"Kernel"=[:tostr $kernelCount];"Firewall"=[:tostr $tlsCount];"Test"=[:tostr $pauseCount];"Rules"=[:tostr $ruleCount]}
+    :local body {"Endpoint"=$endpoint;"Metrics"=$stats}
+    :local resp [/tool/fetch url=$url src-address=@ROUTER@ check-certificate=yes http-max-redirect-count=0 http-header-field=$hdr http-method=post http-data=[:serialize to=json value=$body options=json.no-string-conversion] output=user as-value]
+    :local job [:deserialize from=json value=($resp->"data") options=json.no-string-conversion]
+    :local jid ($job->"ID")
+    :if ([:len $jid]=0) do={:return 0}
+    :local op ($job->"Action")
+    :local preview ($job->"Preview")
+    :local bits ($job->"Bits")
+    :local mark ($job->"Tag")
+    :local prefix "xbox-download-proxy-dns"
+    :local base ($prefix . "-" . $serverIP . "-" . $dnsPort . "-")
+    :local hosts @HOSTS@
+    :local chosen [:toarray ""]
+    :local success false
+    :local msg "target or state changed"
+    :local stamp "v1"
+    :local total 0
+    :do {
+        :if (($job->"Endpoint")!=$endpoint || [:typeof $preview]!="bool" || $state="mismatch" || $state="transition") do={:error "scope"}
+        :if ($op="install" || $op="rollback" || $op="cleanup") do={
+            :if ($op="install" && $state!="running") do={:error "stopped"}
+@DNS@
+        } else={
+            :local guard ($state . "-" . $boot . "-" . $cid . "-" . $pauseCount . "-" . $tlsCount . "-" . $kernelCount)
+            :local blockers [/ip/firewall/filter/find where comment=$pauseID and chain=forward and action=drop and src-address=@CLIENT@ and dst-address=@IP@ and out-interface="@VETH@" and dst-port=1053]
+            :local anchors [/ip/firewall/filter/find where chain=forward and action=accept and src-address=@CLIENT@ and dst-address=@IP@ and out-interface="@VETH@" and dst-port=1053 and !disabled]
+            :local filters [/ip/firewall/filter/find where comment=$tlsList and chain=X3D and action=accept and protocol=tcp and src-address=@SOURCE@ and dst-address-list=$tlsList and out-interface="@WAN@" and dst-port=443]
+            :local entries [/ip/firewall/address-list/find where list=$tlsList and comment=$tlsList]
+            :local ips ($job->"Targets")
+            :local signature ($guard . "-" . [:tostr $blockers] . "-" . [:tostr $filters] . "-" . [:tostr $entries] . "-" . [:tostr $anchors])
+            :set stamp ($op . "-" . $signature)
+            :set total 1
+            :if ($op="start") do={
+                :if ($state!="stopped" || [:len [/container/find where interface="@VETH@" and running]]>0) do={:error "busy"}
+            } else={:if ($op="stop") do={
+                :if ($state!="running" || [:len [/ip/firewall/connection/find where dst-address=@IP@ and dst-port=18080 and tcp-state=established]]>0) do={:error "active"}
+            } else={:if ($op="boot-on" || $op="boot-off") do={
+                :if (($op="boot-on")=[/container/get $cid start-on-boot]) do={:set total 0}
+                :if ($op="boot-on" && [:len [/container/find where interface="@VETH@" and start-on-boot]]>0) do={:error "another autostart"}
+            } else={:if ($op="pause-test" || $op="resume-test") do={
+                :if ([:len $blockers]!=$pauseCount || ($op="pause-test" && ($pauseCount!=0 || [:len $anchors]!=2))) do={:error "check isolation"}
+                :set total 2
+                :if ($op="resume-test") do={:set total $pauseCount}
+            } else={:if ($op="allow-tls" || $op="clear-tls") do={
+                :if ([:len $entries]!=$tlsCount || [:len $filters]!=[:len [/ip/firewall/filter/find where comment=$tlsList]] || [:len $filters]>1) do={:error "scope"}
+                :set total ([:len $filters]+$tlsCount)
+                :if ($op="allow-tls") do={
+                    :if ($tlsCount>0 || $state!="running" || [:len $ips]<1 || [:len $ips]>16 || [:len [/ip/firewall/filter/find where chain=X3D and action=accept and protocol=tcp and src-address=@SOURCE@ and out-interface="@WAN@" and dst-port=80 and !disabled]]!=1) do={:error "outbound"}
+                    :foreach raw in=$ips do={
+                        :local a [:toip $raw]
+                        :if ([:typeof $a]!="ip" || $a in 0.0.0.0/8 || $a in 10.0.0.0/8 || $a in 100.64.0.0/10 || $a in 127.0.0.0/8 || $a in 169.254.0.0/16 || $a in 172.16.0.0/12 || $a in 192.168.0.0/16 || $a in 198.18.0.0/15 || $a in 224.0.0.0/3 || [:len [/ip/address/find where address~("^" . $a . "/")]]>0) do={:error "address"}
+                        :set stamp ($stamp . "-" . $a)
+                    }
+                    :set total ([:len $ips]+1-[:len $filters])
+                }
+            } else={:error "unsupported"}}}}}
+            :set msg "preview"
+            :if (!$preview) do={
+                :set msg "rules changed; preview again"
+                :if ($stamp!=($job->"Stamp") || $total!=($job->"Count") || $total=0) do={:error "changed"}
+                :set msg "partial change possible; check preview"
+                :if ($op="start") do={/container/start $cid}
+                :if ($op="stop") do={/container/stop $cid}
+                :if ($op="boot-on") do={/container/set $cid start-on-boot=yes}
+                :if ($op="boot-off") do={/container/set $cid start-on-boot=no}
+                :if ($op="pause-test") do={
+                    :foreach proto in={"tcp";"udp"} do={/ip/firewall/filter/add chain=forward action=drop protocol=$proto src-address=@CLIENT@ dst-address=@IP@ out-interface="@VETH@" dst-port=1053 comment=$pauseID place-before=($anchors->0)}
+                }
+                :if ($op="resume-test") do={:foreach n in=$blockers do={/ip/firewall/filter/remove $n}}
+                :if ($op="allow-tls") do={
+                    :if ([:len $filters]=0) do={/ip/firewall/filter/add chain=X3D action=accept protocol=tcp src-address=@SOURCE@ dst-address-list=$tlsList dst-address-type=!local out-interface="@WAN@" dst-port=443 comment=$tlsList}
+                    :foreach raw in=$ips do={/ip/firewall/address-list/add list=$tlsList address=[:toip $raw] timeout=15m comment=$tlsList}
+                }
+                :if ($op="clear-tls") do={
+                    :foreach n in=$filters do={/ip/firewall/filter/remove $n}
+                    :foreach n in=$entries do={/ip/firewall/address-list/remove $n}
+                }
+                :set msg ("completed " . $op)
+            }
+        }
+        :set success true
+    } on-error={}
+    :local result {"Endpoint"=$endpoint;"ID"=$jid;"OK"=$success;"Count"=$total;"Stamp"=$stamp;"Message"=$msg}
+    /tool/fetch url=$url src-address=@ROUTER@ check-certificate=yes http-max-redirect-count=0 http-header-field=$hdr http-method=post http-data=[:serialize to=json value=$result options=json.no-string-conversion] output=none
+}
+/system/scheduler/add name="xbox-local-agent" interval=10s start-time=startup policy=read,write,test comment="xbox-console-@MARK@" on-event="/system/script/run xbox-local-agent"

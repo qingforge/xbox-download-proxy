@@ -16,8 +16,12 @@ import (
 )
 
 func TestLineCounts(t *testing.T) {
+	drainTestRouters()
 	old := names
-	defer func() { names = old }()
+	defer func() {
+		drainTestRouters()
+		names = old
+	}()
 	var ips []string
 	for count := 0; count <= maxLines+1; count++ {
 		if count > 0 {
@@ -86,8 +90,12 @@ func TestLineCounts(t *testing.T) {
 }
 
 func TestVariableRanking(t *testing.T) {
+	drainTestRouters()
 	old := names
-	defer func() { names = old }()
+	defer func() {
+		drainTestRouters()
+		names = old
+	}()
 	now := time.Now()
 	names = []string{"line-1", "line-2", "line-3", "line-4"}
 	s := newRouter()
@@ -126,6 +134,19 @@ func TestOptionalDashboard(t *testing.T) {
 	for _, p := range []string{"/dashboard/", "/dashboard/status"} {
 		if query(p, listener, "192.0.2.55", "").Code != 403 || query(p, "rebound.example:18080", clientIP, "").Code != 403 || query(p, listener, clientIP, "cross-site").Code != 403 {
 			t.Fatal("access control", p)
+		}
+	}
+	for path, want := range map[string]int{"/dashboard/": 200, "/dashboard/status": 403, "/api/v1/selection/status": 403} {
+		r := httptest.NewRequest("GET", path, nil)
+		r.Host = listener
+		r.RemoteAddr = clientIP + ":2354"
+		r.Header.Set("Sec-Fetch-Site", "cross-site")
+		r.Header.Set("Sec-Fetch-Mode", "navigate")
+		r.Header.Set("Sec-Fetch-Dest", "document")
+		rec := httptest.NewRecorder()
+		s.ServeHTTP(rec, r)
+		if rec.Code != want {
+			t.Fatal("external link", path, rec.Code)
 		}
 	}
 	w := query("/dashboard/", "127.0.0.1:29000", clientIP, "none")

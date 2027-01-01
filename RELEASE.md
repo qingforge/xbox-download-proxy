@@ -1,21 +1,10 @@
-## Xbox 单线与多线下载代理
+## Xbox Download Proxy v1.2.0
 
-- 省略源地址即可使用默认出口，填写一个源地址可固定单线。配置 2 至 8 个源地址时，自动启用多线测速、调度和故障切换。
-- 新增可选的只读网页，默认关闭。可查看各线速率、流量、排队、冷却倒计时和分段切换次数。
-- 旧版三地址配置继续可用，响应头和日志改用按顺序编号的线路名称。
+RouterOS 单线新装可直接在线完成，不依赖桌面管理服务。支持 x86_64 与 arm64，初始仅测速，默认不开机自启，不接管现网解析和游戏下载。
 
-### 一键启动
+- [一行安装命令](https://github.com/qingforge/xbox-download-proxy/releases/download/v1.2.0/install.txt) · [一行卸载命令](https://github.com/qingforge/xbox-download-proxy/releases/download/v1.2.0/uninstall.txt) · [准备条件、权限与回退](https://github.com/qingforge/xbox-download-proxy/blob/v1.2.0/docs/ROUTEROS-FRESH.md)
+- 新安装可在网页 RouterOS 管理页检查稳定版、预览和确认升级。升级会短暂中断服务，保留上一版并在健康检查失败时尝试回退。旧试点版本不能覆盖安装。
+- 保留单线及多线测速、按域名选择节点、地址库同步和三种域名服务模式。请先验证再单独配置流量入口。
+- RouterOS 离线安装使用 Xbox-Download-Proxy-offline.zip 与 ROUTEROS-SHA256SUMS。Docker 使用 ghcr.io/qingforge/xbox-download-proxy:v1.2.0 或普通归档与 SHA256SUMS。
 
-下载下方文件名以 `-kit.zip` 结尾的完整离线安装包。解压后在 xbox-download-proxy 目录执行以下命令。需要 Docker Compose。
-
-```sh
-./deploy/install.sh --offline
-```
-
-需要网页时，可在上述命令末尾添加 `--dashboard`，然后在本机打开 `http://127.0.0.1:18080/dashboard/`。使用 GitHub 容器镜像仓库时，镜像名为 `ghcr.io/qingforge/xbox-download-proxy:v0.2.0`。
-
-多线部署请先阅读[配置说明](https://github.com/qingforge/xbox-download-proxy#线路配置)。离线包内的 `dist/deploy.html` 可生成 Linux 和 RouterOS 安装命令。RouterOS 需要空闲的专用虚拟以太网接口和已配置的选路与隔离规则。安装器经过模拟验证，尚未在空白 RouterOS 上全流程验收。
-
-### 参考与许可
-
-感谢 [skydevil88 的 Xbox下载助手](https://github.com/skydevil88/XboxDownload) 提供下载域名映射和公开测速路径的参考。本项目使用 Go 独立实现，以 [MIT + NO CLAUDE 1.0](https://github.com/qingforge/xbox-download-proxy/blob/main/LICENSE) 许可公开源码。
+参考 [skydevil88/XboxDownload](https://github.com/skydevil88/XboxDownload)。许可采用 MIT + NO CLAUDE 1.0。

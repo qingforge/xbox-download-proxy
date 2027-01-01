@@ -1,0 +1,119 @@
+# Xbox Download Proxy. Fresh install only. No desktop helper.
+{
+ :global xboxClient
+ :local client [:toip [:tostr $xboxClient]]
+ :set xboxClient
+ :if ([/system/resource/get architecture-name]!="@ARCH@" || ![/system/device-mode/get container] || [:len [/system/package/find where name="container" and !disabled]]!=1) do={:error "check architecture, container package and device-mode"}
+ :if ([:len [/container/find where name="xbox-proxy" and image-id="@IMAGE@" and running and interface="veth-xbox"]]=1 && [:len [/system/scheduler/find where name="xbox-proxy" and comment="xbox-native-@MARK@" and !disabled]]=1) do={:put "Already installed. https://172.29.253.2:18443/dashboard/"} else={
+ :if ([:len [/file/find where name="xbox.tar" and size=@SIZE@]]!=1) do={:error "upload the complete xbox.tar first"}
+ :if ([/system/resource/get free-memory]<268435456 || [/system/resource/get free-hdd-space]<134217728) do={:error "not enough free RAM or storage"}
+ :if ([:len [/container/find where name="xbox-proxy" or interface="veth-xbox"]]>0 || [:len [/interface/find where name="veth-xbox"]]>0 || [:len [/system/script/find where name="xbox-proxy"]]>0 || [:len [/system/scheduler/find where name="xbox-proxy"]]>0) do={:error "existing installation; no changes"}
+ :if ([:len [/container/envs/find where list="xbox-proxy"]]>0 || [:len [/container/mounts/find where list="xbox-proxy"]]>0 || [:len [/file/find where name="xbox-root" or name="xbox-state" or name="xbox-agent.crt"]]>0 || [:len [/certificate/find where name="xbox-agent-ca"]]>0) do={:error "storage or credentials already exist"}
+ :local tag "xbox-fresh-@MARK@"
+ :if ([:len [/ip/firewall/filter/find where comment=$tag or chain="XboxIn" or chain="XboxOut" or jump-target="XboxIn" or jump-target="XboxOut"]]>0 || [:len [/ip/firewall/nat/find where comment=$tag]]>0 || [:len [/ip/firewall/address-list/find where list="XboxPrivate" or list="XboxCatalog" or list="XboxResolvers"]]>0 || [:len [/ipv6/firewall/filter/find where comment=$tag]]>0) do={:error "firewall name conflict"}
+ :foreach r in=[/ip/route/find where dst-address!=0.0.0.0/0] do={
+  :local prefix [/ip/route/get $r dst-address]
+  :local base [:toip [:pick [:tostr $prefix] 0 [:find [:tostr $prefix] "/"]]]
+  :if (172.29.253.1 in $prefix || $base in 172.29.253.0/29) do={:error "172.29.253.0/29 overlaps a route"}
+ }
+ :local routes [/ip/route/find where active and routing-table="main" and dst-address=0.0.0.0/0]
+ :if ([:len $routes]!=1) do={:error "need one active main default route"}
+ :local routeGW [/ip/route/get $routes immediate-gw]
+ :if ([:len $routeGW]!=1) do={:error "no unique default gateway"}
+ :local wan [:tostr $routeGW]
+ :local sep [:find $wan "%"]
+ :if ([:typeof $sep]="num") do={:set wan [:pick $wan ($sep+1) [:len $wan]]}
+ :if ([:len [/interface/find where name=$wan and running]]!=1 || !($wan~"^[A-Za-z0-9_-]+\$") || [:len $wan]>48) do={:error "check WAN interface"}
+ :if ([:typeof $client]!="ip") do={
+  :foreach u in=[/user/active/find] do={
+   :local v; :do {:set v [:toip [:tostr [/user/active/get $u address]]]} on-error={:set v ""}
+   :if ([:typeof $v]="ip") do={
+    :if ([:typeof $client]="ip" && $v!=$client) do={:error "more than one user address; specify xboxClient"}
+    :set client $v
+   }
+  }
+ }
+ :if ([:typeof $client]!="ip") do={:error "specify xboxClient as your test device IPv4 address"}
+ :if (!($client in 10.0.0.0/8 || $client in 172.16.0.0/12 || $client in 192.168.0.0/16) || $client in 172.29.253.0/29) do={:error "private LAN address required"}
+ :local neighbor [/ip/arp/find where address=$client and complete]
+ :if ([:len $neighbor]!=1) do={:error "test device must be an active direct LAN neighbor"}
+ :local lanIf [/ip/arp/get $neighbor interface]
+ :local hw [/ip/arp/get $neighbor mac-address]
+ :if ($lanIf=$wan || [:len [:tostr $hw]]!=17) do={:error "invalid LAN binding"}
+ :local phase "network"
+ :local certID ""
+ :do {
+  /interface/veth/add name=veth-xbox address=172.29.253.2/29,172.29.253.3/29,172.29.253.4/29 gateway=172.29.253.1 comment=$tag
+  /ip/address/add address=172.29.253.1/29 interface=veth-xbox comment=$tag
+  :foreach a in={"0.0.0.0/8";"10.0.0.0/8";"100.64.0.0/10";"127.0.0.0/8";"169.254.0.0/16";"172.16.0.0/12";"192.168.0.0/16";"198.18.0.0/15";"224.0.0.0/3"} do={/ip/firewall/address-list/add list=XboxPrivate address=$a comment=$tag}
+  :foreach a in={"223.5.5.5";"119.29.29.29"} do={/ip/firewall/address-list/add list=XboxResolvers address=$a comment=$tag}
+  :local first [:pick [/ip/firewall/filter/find where !dynamic] 0]
+  :local first6 [:pick [/ipv6/firewall/filter/find where !dynamic] 0]
+  /ip/firewall/filter/add chain=input in-interface=veth-xbox action=accept protocol=tcp src-address=172.29.253.2 src-port=18443 dst-address=172.29.253.1 connection-state=established comment=$tag
+  /ip/firewall/filter/add chain=input in-interface=veth-xbox action=drop comment=$tag
+  /ip/firewall/filter/add chain=forward in-interface=veth-xbox action=jump jump-target=XboxOut comment=$tag
+  /ip/firewall/filter/add chain=forward in-interface=veth-xbox action=drop comment=$tag
+  /ip/firewall/filter/add chain=forward out-interface=veth-xbox action=jump jump-target=XboxIn comment=$tag
+  /ip/firewall/filter/add chain=forward out-interface=veth-xbox action=drop comment=$tag
+  :if ([:len [:tostr $first]]>0) do={:foreach id in=[/ip/firewall/filter/find where comment=$tag] do={/ip/firewall/filter/move $id destination=$first}}
+  /ipv6/firewall/filter/add chain=input in-interface=veth-xbox action=drop comment=$tag
+  /ipv6/firewall/filter/add chain=forward in-interface=veth-xbox action=drop comment=$tag
+  /ipv6/firewall/filter/add chain=forward out-interface=veth-xbox action=drop comment=$tag
+  :if ([:len [:tostr $first6]]>0) do={:foreach id in=[/ipv6/firewall/filter/find where comment=$tag] do={/ipv6/firewall/filter/move $id destination=$first6}}
+  :set phase "access"
+  /ip/firewall/filter/add chain=XboxIn in-interface=$lanIf src-mac-address=$hw src-address=$client out-interface=veth-xbox dst-address=172.29.253.2 protocol=tcp dst-port=18443 action=accept comment=$tag
+  :foreach proto in={"tcp";"udp"} do={
+   /ip/firewall/filter/add chain=XboxIn in-interface=$lanIf src-mac-address=$hw src-address=$client out-interface=veth-xbox dst-address=172.29.253.2 protocol=$proto dst-port=1053 action=accept comment=$tag
+   /ip/firewall/filter/add chain=XboxOut out-interface=$wan src-address=172.29.253.3 dst-address-list=XboxResolvers protocol=$proto dst-port=53 action=accept comment=$tag
+  }
+  /ip/firewall/filter/add chain=XboxIn in-interface=$wan dst-address=172.29.253.3 connection-state=established,related action=accept comment=$tag
+  /ip/firewall/filter/add chain=XboxOut out-interface=$lanIf src-address=172.29.253.2 dst-address=$client connection-state=established action=accept comment=$tag
+  /ip/firewall/filter/add chain=XboxOut dst-address-list=XboxPrivate action=drop comment=$tag
+  /ip/firewall/filter/add chain=XboxOut out-interface=$wan src-address=172.29.253.3 dst-address-type=!local protocol=tcp dst-port=80 action=accept comment=$tag
+  /ip/firewall/filter/add chain=XboxOut out-interface=$wan src-address=172.29.253.4 dst-address-type=!local protocol=tcp dst-port=443 action=accept comment=$tag
+  /ip/firewall/filter/add chain=XboxIn in-interface=$wan dst-address=172.29.253.4 connection-state=established,related action=accept comment=$tag
+  :foreach ip in={"172.29.253.3";"172.29.253.4"} do={/ip/firewall/nat/add chain=srcnat src-address=$ip out-interface=$wan action=masquerade comment=$tag}
+  :set phase "environment"
+  /file/add name=xbox-state type=directory
+  /container/mounts/add list=xbox-proxy src=/xbox-state dst=/state mode=rw
+  :local env do={/container/envs/add list=xbox-proxy key=("XBOX_DOWNLOAD_PROXY_" . $1) value=[:tostr $2]}
+  :local gen do={:return [:rndstr length=64 from="0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"]}
+  $env "CLIENT" $client
+  $env "LISTEN" "172.29.253.2:18080"
+  $env "SOURCES" "172.29.253.3"
+  $env "STATE" "/state/settings.json"
+  $env "DASHBOARD" "control"
+  $env "ADMIN_TOKEN" [$gen]
+  $env "MGMT_TLS_LISTEN" "172.29.253.2:18443"
+  $env "MGMT_ONLY_TLS" "1"
+  $env "DNS_MODE" "benchmark"
+  $env "DNS_LISTEN" "172.29.253.2:1053"
+  $env "DNS_NETWORKS" ([:tostr $client] . "/32")
+  $env "NATIVE_TOKEN" [$gen]
+  $env "NATIVE_PEER" "172.29.253.1"
+  $env "NATIVE_SOURCE" "172.29.253.3"
+  $env "NATIVE_CONTAINER" "xbox-proxy"
+  $env "NATIVE_WAN" $wan
+  $env "NATIVE_INTERFACE" "veth-xbox"
+  $env "NATIVE_CHANNEL" "stable-v1"
+  $env "NATIVE_CATALOG" "1"
+  :set phase "image"
+  /container/add name=xbox-proxy comment="xbox-managed-@VERSION@-@IMAGE@" file=xbox.tar interface=veth-xbox root-dir=/xbox-root dns=223.5.5.5,119.29.29.29 envlists=xbox-proxy mountlists=xbox-proxy logging=yes start-on-boot=no memory-high=134217728 memory-max=268435456
+  :local i 0
+  :delay 2s
+  :while ($i<120 && [:len [/container/find where name="xbox-proxy" and stopped]]=0) do={:delay 1s;:set i ($i+1)}
+  :local nextid [/container/find where name="xbox-proxy" and interface="veth-xbox" and image-id="@IMAGE@" and privileged=no and stopped and start-on-boot=no]
+  :if ([:len $nextid]!=1) do={:error "wrong image"}
+  /container/start $nextid
+  @BOOT@
+  :if ([:len [/file/find where name="xbox-state/node-sources.json"]]!=1 || [:len [/file/find where name="xbox-state/management.pem"]]!=1) do={:error "incomplete state"}
+  :put ("OK: https://172.29.253.2:18443/dashboard/  client=" . $client . " WAN=" . $wan)
+  :put "Administrator token is in Container / Envs / xbox-proxy / XBOX_DOWNLOAD_PROXY_ADMIN_TOKEN"
+ } on-error={
+  :put ("Installation stopped at " . $phase)
+  @REMOVE@
+  :if ([:len [/file/find where name~"^xbox-state/"]]=0) do={:foreach f in=[/file/find where name="xbox-state" and type=directory] do={/file/remove $f}}
+  :error "verify rollback; preserve xbox-state for review"
+ }
+}
+}

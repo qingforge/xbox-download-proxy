@@ -33,7 +33,7 @@ class Fake:
             return ";".join(f"172.24.8.{i}/29" for i in range(2, 3+self.count))
         if cmd.startswith("/container print count-only where interface"):
             return "1" if self.conflict or self.uploaded else "0"
-        if "package print" in cmd or "veth print" in cmd or 'name="disk1"' in cmd:
+        if "mounts print" in cmd or "package print" in cmd or "veth print" in cmd or 'name="disk1"' in cmd:
             return "1"
         if "stopped=yes" in cmd or "running=yes" in cmd:
             return "1"
@@ -131,3 +131,20 @@ class RouterOS(unittest.TestCase):
 
     def test_arm64(self):
         self.assertEqual(len(archive_info(DIST, "arm64")[1]), 64)
+
+    def test_dns_modes(self):
+        for mode in ("conditional", "standalone", "benchmark"):
+            self.conn = Fake()
+            self.args.dns_mode = mode
+            self.args.dns_networks = "192.168.50.0/24"
+            self.args.state_mount = "xbox-state"
+            self.args.control = True
+            self.args.admin_token = "isolated-token-1234"
+            self.deploy()
+            joined = "\n".join(self.conn.commands)
+            self.assertIn('DNS_MODE" value="' + mode + '"', joined)
+            self.assertIn('DNS_NETWORKS" value="192.168.50.0/24"', joined)
+            self.assertIn('MGMT_ONLY_TLS" value="1"', joined)
+            self.assertIn('mountlists="xbox-state"', joined)
+            self.assertNotIn("/ip/", joined)
+            self.assertNotIn("/system/scheduler", joined)

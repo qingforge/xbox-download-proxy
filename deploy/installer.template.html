@@ -58,9 +58,9 @@ const q=s=>document.getElementById(s);
 q("version").textContent=build.version;
 const state={
  port:"18080",router:"my-router",disk:"disk1",veth:"veth-xbox-download-proxy",arch:"amd64",
- client:"192.168.50.17",listen:"172.24.8.2",count:"0",dashboard:"0"
+ dnsMode:"off",network:"192.168.50.0/24",upstream:"223.5.5.5,119.29.29.29",mount:"xbox-state",client:"192.168.50.17",listen:"172.24.8.2",count:"0",dashboard:"0"
 };
-const labels={port:"监听端口",router:"SSH 主机别名或 user@host",disk:"存储目录",veth:"空闲专用虚拟以太网接口",arch:"处理器架构",client:"允许的客户端 IPv4",listen:"代理监听 IPv4",count:"出口模式",dashboard:"网页监测"};
+const labels={dnsMode:"初始 DNS 模式",network:"可信内网或转发器网段",upstream:"独立上游（逗号分隔）",mount:"已映射到 /state 的挂载列表",port:"监听端口",router:"SSH 主机别名或 user@host",disk:"存储目录",veth:"空闲专用虚拟以太网接口",arch:"处理器架构",client:"管理与显式代理客户端 IPv4",listen:"代理监听 IPv4",count:"出口模式",dashboard:"网页监测"};
 for(let n=1;n<=8;n++){state["source"+n]="172.24.8."+(2+n);labels["source"+n]="线路 "+n+" · 源地址"}
 const common=["listen","client","port","count","dashboard"];
 const modes={
@@ -81,16 +81,24 @@ function choose(id){
  q("help").textContent=modes[id][1];
  q("fields").replaceChildren();
  const fields=[...modes[id][0]];
+ if(id==="ssh"||id==="winbox"){
+  fields.push("dnsMode");
+  if(state.dnsMode!=="off"||state.dashboard==="control")fields.push("mount");
+  if(state.dnsMode!=="off")fields.push("network","upstream");
+ }else if(state.dashboard==="control")state.dashboard="1";
  if(id!=="docker")for(let i=1;i<=Number(state.count);i++)fields.push("source"+i);
  for(const key of fields){
   const l=document.createElement("label");
   l.textContent=labels[key];
-  const x=document.createElement(["arch","count","dashboard"].includes(key)?"select":"input");
+  const x=document.createElement(["arch","count","dashboard","dnsMode"].includes(key)?"select":"input");
   if(key==="arch")for(const a of ["amd64","arm64"])x.add(new Option(a==="amd64"?"x86_64 / amd64":"arm64",a));
   if(key==="count")for(let n=0;n<=8;n++)x.add(new Option(n===0?"单线 · 默认出口":n===1?"单线 · 绑定源地址":n+" 条线路 · 动态择优",String(n)));
   if(key==="dashboard")for(const v of ["0","1"])x.add(new Option(v==="0"?"关闭（默认）":"启用只读监测页面",v));
+  if(key==="dashboard"&&id==="ssh")x.add(new Option("加密管理 · 需环境令牌","control"));
+  if(key==="dashboard"&&id==="winbox"&&state.dashboard==="control")state.dashboard="1";
+  if(key==="dnsMode")for(const [v,n] of Object.entries({off:"不开放 · 保留回环",standalone:"独立 DNS",conditional:"条件转发",benchmark:"仅测速"}))x.add(new Option(n,v));
   x.autocomplete="off";x.spellcheck=false;x.value=state[key];x.id="field-"+key;
-  x.oninput=()=>{state[key]=x.value.trim();if(key==="count")choose(mode);else render()};
+  x.oninput=()=>{state[key]=x.value.trim();if(["count","dnsMode","dashboard"].includes(key))choose(mode);else render()};
   l.append(x);q("fields").append(l);
  }
  render();
@@ -114,9 +122,14 @@ function ros(s,meta,addresses){
  const env=[["XBOX_DOWNLOAD_PROXY_LISTEN",s.listen+":"+s.port],["XBOX_DOWNLOAD_PROXY_CLIENT",s.client]];
  if(addresses.length)env.push(["XBOX_DOWNLOAD_PROXY_SOURCES",addresses.join(",")]);
  if(s.dashboard==="1")env.push(["XBOX_DOWNLOAD_PROXY_DASHBOARD","1"]);
+ if(s.dnsMode!=="off"){
+  guard('[:len [/container mounts find where list="'+s.mount+'"]]!=1',"mount list mismatch");
+  guard('[:len [/container mounts find where list="'+s.mount+'" and dst="/state"]]!=1',"missing state mount");
+  for(const [k,v] of Object.entries({STATE:"/state/settings.json",DNS_MODE:s.dnsMode,DNS_LISTEN:s.listen+":1053",DNS_NETWORKS:s.network,DNS_UPSTREAM:s.upstream}))env.push(["XBOX_DOWNLOAD_PROXY_"+k,v]);
+ }
  for(const [key,value] of env)
   lines.push('/container envs add list=xbox-download-proxy-env key='+key+' value="'+value+'";');
- lines.push('/container add name=xbox-download-proxy file="'+file+'" interface="'+s.veth+'" root-dir="'+s.disk+'/xbox-download-proxy-root" envlists=xbox-download-proxy-env start-on-boot=no logging=yes memory-high=134217728 memory-max=268435456;');
+ lines.push('/container add name=xbox-download-proxy file="'+file+'" interface="'+s.veth+'" root-dir="'+s.disk+'/xbox-download-proxy-root" envlists=xbox-download-proxy-env'+(s.dnsMode!=="off"?' mountlists="'+s.mount+'"':"")+' start-on-boot=no logging=yes memory-high=134217728 memory-max=268435456;');
  lines.push(':local t 0; :while (([:len [/container find where name="xbox-download-proxy" and stopped=yes]]=0) and ($t<60)) do={ :delay 2s; :set t ($t+1) };');
  guard('$t>=60',"import timeout");
  lines.push(':local cid [/container find where name="xbox-download-proxy"];');
@@ -135,6 +148,17 @@ function render(){
  if(mode!=="docker"&&(!ips.every(privateIP)||new Set(ips).size!==ips.length))error="监听、客户端和各出口必须使用不同的私网 IPv4 地址";
  if(mode==="ssh"&&!/^(?:[A-Za-z0-9_][A-Za-z0-9_.-]*@)?[A-Za-z0-9][A-Za-z0-9.-]*$/.test(s.router))error="SSH 主机名格式有误";
  if(["ssh","winbox"].includes(mode)&&![s.disk,s.veth].every(v=>/^[A-Za-z][A-Za-z0-9_-]{0,30}$/.test(v)))error="目录和接口名仅允许字母开头的字母、数字、下划线和短横线";
+ const useDNS=["ssh","winbox"].includes(mode)&&s.dnsMode!=="off",control=mode==="ssh"&&s.dashboard==="control";
+ if((useDNS||control)&&!(/^[A-Za-z][A-Za-z0-9_-]{0,30}$/.test(s.mount)))error="请检查挂载列表名";
+ if(control&&Number(s.port)===18443)error="管理端口冲突";
+ if(useDNS){
+  const [host,bits,...extra]=s.network.split("/"),oct=host.split(".").map(Number),n=Number(bits);
+  const min=oct[0]===10?8:oct[0]===172?12:16;
+  if(!["standalone","conditional","benchmark"].includes(s.dnsMode)||Number(s.port)===1053)error="请检查 DNS 模式及端口";
+  if(extra.length||!privateIP(host)||!/^([1-9]|[12][0-9]|3[0-2])$/.test(bits)||n<min||oct.reduce((a,b)=>a*256+b,0)%2**(32-n))error="请输入有效的私网地址段，单个转发器使用 /32";
+  const ns=s.upstream.split(",");
+  if(ns.length>2||new Set(ns).size!==ns.length||ns.some(v=>{const t=v.split(".");return t.length!==4||!t.every(i=>/^(0|[1-9][0-9]{0,2})$/.test(i)&&Number(i)<256)||[s.listen,...addresses].includes(v)||[0,127].includes(+t[0])||+t[0]>=224}))error="请填写一至两个独立上游地址";
+ }
  q("label").textContent=mode==="winbox"?"RouterOS 终端命令":"安装命令";
  q("verify").hidden=mode!=="winbox"||Boolean(error);
  q("status").textContent=error;
@@ -142,15 +166,18 @@ function render(){
  q("code").value="";q("note").textContent="";
  if(error)return;
  const bind=s.listen+":"+s.port,sources=addresses.join(","), dashboard=s.dashboard==="1"?" --dashboard":"";
+ const extraArgs=(useDNS||control?" --state-mount "+s.mount:"")+(control?" --control":"")+(useDNS?" --dns-mode "+s.dnsMode+" --dns-networks "+s.network+" --dns-upstream "+s.upstream:"");
  const meta=build[s.arch];
  q("verify").textContent=s.disk+"/"+meta.file+" · "+meta.size+" 字节 · SHA-256 "+meta.sha256;
  switch(mode){
  case "docker":q("code").value=(dashboard?"":"XBOX_DOWNLOAD_PROXY_DASHBOARD=0 ")+"XBOX_DOWNLOAD_PROXY_PORT="+s.port+" ./deploy/install.sh --offline"+dashboard;break;
  case "host":q("code").value=(dashboard?"":"XBOX_DOWNLOAD_PROXY_DASHBOARD=0 ")+"XBOX_DOWNLOAD_PROXY_LISTEN="+bind+" XBOX_DOWNLOAD_PROXY_CLIENT="+s.client+" XBOX_DOWNLOAD_PROXY_SOURCES="+sources+" ./deploy/install.sh --host --offline"+dashboard;break;
- case "ssh":q("code").value="python3 deploy/routeros.py --router "+s.router+" --disk "+s.disk+" --veth "+s.veth+" --listen "+s.listen+" --port "+s.port+" --client "+s.client+(sources?" --sources "+sources:"")+" --dist dist"+dashboard+" --apply";break;
+ case "ssh":q("code").value="python3 deploy/routeros.py --router "+s.router+" --disk "+s.disk+" --veth "+s.veth+" --listen "+s.listen+" --port "+s.port+" --client "+s.client+(sources?" --sources "+sources:"")+" --dist dist"+dashboard+extraArgs+" --apply";break;
  case "winbox":q("code").value=ros(s,meta,addresses);break;
  }
  q("note").textContent="显式代理地址为 "+(mode==="docker"?"127.0.0.1:"+s.port:bind)+"。"+(mode==="docker"?"只允许本机访问。":"替换示例地址，先核对防火墙、地址转换和源选路。")+"安装前请阅读项目文档中的限制和回退步骤。";
+ if(useDNS)q("note").textContent=(s.dnsMode==="benchmark"?"仅测速模式关闭 DNS 和显式下载。":"DNS 服务 "+s.listen+":1053，仅允许 "+s.network+"。")+"已有策略优先。需预建可写挂载列表，不修改现网转发或防火墙。";
+ if(control)q("note").textContent+=" 请在本机预设 XBOX_DOWNLOAD_PROXY_ADMIN_TOKEN，核对证书指纹后访问 https://"+s.listen+":18443/dashboard/ 。";
  if(dashboard)q("note").textContent+=" 只读监测页面 http://"+(mode==="docker"?"127.0.0.1:"+s.port:bind)+"/dashboard/";
 }
 for(const b of q("modes").children)b.onclick=()=>choose(b.id);

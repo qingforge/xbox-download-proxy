@@ -1,63 +1,57 @@
 # Xbox Download Proxy
 
-An explicit HTTP download proxy for selected public Xbox download servers. It can run with the default route or one to eight source-routed IPv4 paths. The scheduler uses recent measurements, active requests and short node penalties. [中文文档](README.md)
+[Network-wide DNS modes and RouterOS deployment](docs/DNS-PREFERENCE.md) · Standalone DNS, exact conditional forwarding and benchmark-only operation. Clients share a trusted subnet policy. Local loopback is the default. Daily background sampling is optional.
 
-This experimental project does not change DNS, policy routes or device settings. It rejects CONNECT, credentials, cookies, non-allowlisted domains and multiple ranges. HTTP cannot authenticate the origin. Never use this service as a replacement for publisher signature checks.
+A lightweight, containerized explicit HTTP download proxy and embedded offline web management platform for allowlisted public game download domains. It supports the default route, a single bound source IPv4 address, or automatic dynamic scheduling across 2 to 8 independent WAN connections on Linux and RouterOS v7. [中文文档](README.md)
 
-## Reference and license
+For a new single-WAN RouterOS setup, review the [requirements](docs/ROUTEROS-FRESH.md), then paste the [install command](https://github.com/qingforge/xbox-download-proxy/releases/latest/download/install.txt) in Terminal. The router downloads the x86_64 or arm64 archive and starts in benchmark-only mode. Check for upgrades in the RouterOS web panel. The [uninstall command](https://github.com/qingforge/xbox-download-proxy/releases/latest/download/uninstall.txt) preserves private state.
 
-Thanks to [Xbox Download Assistant by skydevil88](https://github.com/skydevil88/XboxDownload) for documenting the download domain mapping and the [XboxCn1-1 public test file](https://github.com/skydevil88/XboxDownload/blob/9867f2429e6d916f6370144f10fdb3f43d7929a1/XboxDownload/Models/SpeedTest/SpeedTestDataBuilder.cs#L39-L44). This independent Go implementation handles connection selection, verification and range recovery. It does not bundle the reference project’s application, source files or address lists.
+[Architecture](docs/ARCHITECTURE.md) · [Historical feature matrix](docs/FEATURE-MATRIX.md) · [Deployment & Rollback](docs/DEPLOYMENT.md) · [Test Report](docs/TEST-REPORT.md) · [Development Guide](docs/DEVELOPMENT.md)
 
-Source is available under the [MIT + NO CLAUDE License, version 1.0](LICENSE). Commercial use is permitted for eligible recipients, subject to the exclusions in the license. See the [license template](https://github.com/the-shop/mitnc/blob/8dea197056e82416279401cd7223d6ff8ad0f198/versions/MITNC-1.0/LICENSE) and [third-party notices](NOTICE).
+In the test center, filter all address groups by province, city and network operator, then adjust individual groups. Save the test configuration to restore it after reload or sign-in. Restoring preferences only refreshes the traffic estimate. Starting a test requires confirmation.
 
-## Local Docker preview
+New tests default to one available exit. Saved selections keep their original exits. Each domain ranks the three fastest address and exit pairs again using the median of three additional reads. A failed pair cools down independently for 30 seconds, 5 minutes or 30 minutes. The optional first-block check uses the selected pair only for that internal request. The download monitor reports both end-to-end and transfer rates. [Selection guide](docs/NODE-SELECTION.md)
 
-For the offline kit, unzip the [installation archive](https://github.com/qingforge/xbox-download-proxy/releases/download/v0.2.0/xbox-download-proxy-v0.2.0-kit.zip) and run `./deploy/install.sh --offline` inside xbox-download-proxy/ with Docker Compose. The kit includes both images and dist/deploy.html.
+## Security Boundaries
 
-To build from source with Docker Compose and Go 1.23+ installed, run
+The core container runs unprivileged (`USER 65534:65534`, `read_only: true`, `cap_drop: [ALL]`, `256 MiB` hard memory cap). It never installs client root certificates, never modifies host DNS or policy routes, rejects `CONNECT` tunnels, credentials, cookies, and non-allowlisted domains, and enforces fail-closed bearer authentication whenever management control mode (`--control`) is enabled. HTTP cannot authenticate upstream origins; never use this proxy as a substitute for publisher package signature checks.
 
-```sh
-./deploy/install.sh --build
-```
+## Reference and License
 
-The preview binds the host port to loopback and uses one default route. It asks two public resolvers for IPv4 records. When both return no usable public addresses it can ask AliDNS via HTTPS. Use XBOX_DOWNLOAD_PROXY_ENCRYPTED_LOOKUP_FALLBACK=0 to disable that preview fallback. There is no scheduled idle benchmark.
+Thanks to [Xbox Download Assistant by skydevil88](https://github.com/skydevil88/XboxDownload) ([v3.0.3](https://github.com/skydevil88/XboxDownload/tree/b7d140782705f39cfbc06732916933298bc70e35)) for documenting game download domain mappings and public benchmark paths. This project is an independent Go and zero-CDN embedded web implementation and does not bundle upstream binaries, source files, or private server lists.
 
-Once published, use `./deploy/install.sh` for the versioned GitHub Container Registry image, `--release` for the matching GitHub Release, or `--offline` with the image archive and SHA256SUMS in dist/. Stop with `docker compose down`.
+Available under the [MIT + NO CLAUDE License, version 1.0](LICENSE). See [NOTICE](NOTICE) for third-party notices.
 
-```sh
-curl -fsS --noproxy '' -x http://127.0.0.1:18080 -r 0-1048575 \
-  -D - -o xbox-download-proxy-sample.bin http://assets1.xboxlive.com/Z/routing/extraextralarge.txt
-```
+## Runtime components
 
-Expect 206 and a 1 MiB response. The initial path is visible in Xbox-Download-Proxy-Connection. Xbox-Download-Proxy-Server is the initial node.
+1. **Core Service (`xbox-download-proxy`)**: Standalone Go service for RouterOS v7 / Linux containers providing 1–8 line scheduling, same-request multi-node retry, 4-tier fault isolation, strong-ETag / SHA-256 mid-stream range recovery, 13 platform policies, transactional DNS test sandbox, and clean `.prev` dual-snapshot config persistence.
+2. **Embedded Web Management Platform (`dashboard.html`)**: Five main views for domain selection, node inventory, test plans, download monitoring and settings. New views primarily use Simplified Chinese. Existing language options remain available alongside Light / Dark / System themes, config diff preview, rollback, and `390px` mobile layout.
+3. **Optional extension service** for rules, download totals, opt-in node sharing and upgrade planning. The independent [catalog sync script](scripts/sync-node-catalog.py) handles scheduled refreshes.
 
-## Optional dashboard
+The [full catalog test](docs/NODE-SELECTION.md) previews traffic across six groups and tests eligible IPv4 nodes per domain on one or more connections. Microsoft Store checks record responses only. IPv6 entries remain visible. Running a test never applies its results.
 
-Add `--dashboard` to the Docker or RouterOS installer, or set `XBOX_DOWNLOAD_PROXY_DASHBOARD=1`. It is off by default. Open [the dashboard](http://127.0.0.1:18080/dashboard/) on the allowed client, substituting the actual listener address and port. The read-only page and `/dashboard/status` share the proxy port and client restriction. Keep this unencrypted listener private.
+## Quick Start, Rollback & Offline Verification
 
-The browser samples delivered bytes every two seconds. The one-minute chart excludes benchmark traffic. Totals reset on restart. Viewing the dashboard does not initiate probes. Pausing updates leaves downloads running.
+For local control mode, the installer uses https://127.0.0.1:18443/dashboard/ and a separate download port. Verify the management certificate through a trusted channel. Keep each rollback archive alongside its trusted `SHA256SUMS`. Automatic probes and the resolver listener start disabled on new configurations. See [deployment notes](docs/DEPLOYMENT.md).
 
-## Single and multiple connections
-
-Set the listener and client addresses. Omit XBOX_DOWNLOAD_PROXY_SOURCES for the default route. A single source binds both name resolution and downloads without cross-line probes. Two to eight comma-separated source addresses enable dynamic scheduling and failover. All addresses must be distinct. Confirm each source uses its designated connection for both DNS and HTTP. Enforce egress isolation, NAT and source restrictions in your network. The client IP must match the TCP peer. The proxy never configures those prerequisites.
-
-Example with three Linux source routes
+The single authoritative version source is [VERSION](VERSION) (`v1.2.0`).
 
 ```sh
-export XBOX_DOWNLOAD_PROXY_LISTEN=172.24.8.2:18080 XBOX_DOWNLOAD_PROXY_CLIENT=192.168.50.17
-export XBOX_DOWNLOAD_PROXY_SOURCES=172.24.8.3,172.24.8.4,172.24.8.5
-./deploy/install.sh --host --build
+# Check the extracted offline kit without starting services
+python3 -B deploy/verify_offline.py
+
+# Start the local read-only dashboard using the bundled image
+./deploy/install.sh --offline --dashboard
+
+# Start authenticated control dashboard (fail-closed: requires >=16 char admin token)
+export XBOX_DOWNLOAD_PROXY_ADMIN_TOKEN="$(openssl rand -hex 24)"
+./deploy/install.sh --offline --control
+
+# Roll back to a previous verified image archive while preserving /state settings
+./deploy/install.sh --control --rollback releases/v1.2.0/xbox-download-proxy-v1.2.0-arm64.tar
+
+# Run unified zero-network offline verification suite
+XBOX_VERIFY_SOAK=120s sh scripts/verify-all.sh
 ```
 
-Existing three-address configurations still work. Response headers and logs now use line-1 through line-8 in configuration order. Multi-line probes can read up to 8 MiB per connection per 90-second window. Transfers over 8 MiB can resume single HTTP ranges across connections if strong entity tags and the complete range metadata agree. An embedded reference manifest applies only to the known public benchmark. The code never combines arbitrary unverified objects.
-
-For RouterOS prepare the Container package, device mode, storage and an unused dedicated virtual Ethernet interface with one listener address plus one address per specified source. Use a verified host key and OpenSSH public-key authentication. From the local project, run this preflight with your own addresses.
-
-```sh
-python3 deploy/routeros.py --router my-router --disk disk1 --veth veth-xbox-download-proxy \
-  --listen 172.24.8.2 --client 192.168.50.17 --sources 172.24.8.3,172.24.8.4,172.24.8.5 --dist dist
-```
-
-Add `--apply` to install and start. The installer does not take over occupied interfaces or overwrite an existing deployment. Review partially created resources on failure. Boot startup stays off. Stop the created instance in WinBox to withdraw the service. Keep the network prerequisites intact. The SSH installer is tested using simulated RouterOS responses, not a fresh physical deployment. The offline HTML assistant can also generate a WinBox terminal command.
-
-Xbox Download Proxy is independent of Microsoft and Xbox. Use only for permitted public downloads.
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for Linux multi-WAN host networking, RouterOS v7 SSH / WinBox offline assistant instructions, pre-pilot isolation checklist, conservative stop criteria, and rollback procedures.

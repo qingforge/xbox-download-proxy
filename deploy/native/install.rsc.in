@@ -1,0 +1,19 @@
+:set phase "certificate"
+        :delay 4s
+        :set i 0
+        :while ($i<40 && [:len [/file/find where name="xbox-state/native-agent.pub"]]=0) do={:delay 1s;:set i ($i+1)}
+        :if (![/container/get $nextid running]) do={:error "not running"}
+        :local pub [/file/get [find where name="xbox-state/native-agent.pub"] contents]
+        :local pin [:pick $pub 0 64]
+        :if ([:len $pin]!=64 || [:pick $pub 64 91]!="-----BEGIN CERTIFICATE-----" || [:len [/certificate/find where fingerprint=$pin]]!=0) do={:error "check agent issuer"}
+        /file/add name=xbox-agent.crt contents=[:pick $pub 64 [:len $pub]]
+        /certificate/import file-name=xbox-agent.crt passphrase="" trusted=no trust-store=fetch
+        :set certID [/certificate/find where fingerprint=$pin and trust-store=fetch]
+        :if ([:len $certID]!=1) do={:error "bad issuer"}
+        /certificate/set $certID trusted=yes name="xbox-agent-ca"
+        :set phase "heartbeat"
+        @AGENT@
+        :local checkBridge do={/system/script/run xbox-proxy}
+        :local heartbeat [$checkBridge]
+        :if ([:tostr $heartbeat]!="5") do={:error "heartbeat failed"}
+        /system/scheduler/add name="xbox-proxy" interval=10s start-time=startup policy=read,write,test,ftp comment="xbox-native-@MARK@" on-event="/system/script/run xbox-proxy"

@@ -10,3 +10,7 @@
 See [GitHub Container registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) and [GitHub Actions image publishing](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images).
 
 For image builds, curl's Mozilla CA bundle is pinned in build.sh. When updating it, verify its official publication date and digest, review certificate changes and rebuild both images. Keep the bundle's embedded notice and update NOTICE and keep the original source link.
+
+## Native RouterOS publication
+
+Run `python3 -B deploy/fresh/release.py dist/cacert.pem dist/routeros` in a clean build after build.sh. The target directory must be new. Review the archive and manifest with `(cd dist/routeros && sha256sum --check ROUTEROS-SHA256SUMS)`. Use only stable, monotonically increasing versions matching VERSION and the Git tag. Update the pinned links in RELEASE.md. Never replace assets of an existing release. Test installation and upgrade in a disposable RouterOS guest with an isolated HTTPS fixture, including corruption, failed health checks, and uninstall. Confirm that unrelated DNS records and any non-project objects survive removal.

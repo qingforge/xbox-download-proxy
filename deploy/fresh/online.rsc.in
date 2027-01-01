@@ -1,0 +1,28 @@
+{
+ :local arch [/system/resource/get architecture-name]
+ :if (($arch!="x86_64" && $arch!="arm64") || ![/system/device-mode/get container] || [:len [/system/package/find where name="container" and !disabled]]!=1) do={:error "check architecture, container package and device-mode"}
+ :if ([:len [/container/find where name="xbox-proxy" or name="xbox-previous" or name="xbox-stage" or interface="veth-xbox"]]>0) do={:error "existing installation; use web upgrade"}
+ :if ([:len [/file/find where name="xbox.tar" or name="xbox-setup.rsc" or name="xbox-state" or name="xbox-root"]]>0) do={:error "xbox files already exist; inspect before continuing"}
+ :if ([/system/resource/get free-memory]<268435456 || [/system/resource/get free-hdd-space]<167772160) do={:error "insufficient resources"}
+ :local sizeBytes @X86SIZE@
+ :local expected "@X86HASH@"
+ :if ($arch="arm64") do={:set sizeBytes @ARMSIZE@;:set expected "@ARMHASH@"}
+ @VERIFY@
+ :local phase "download"
+ :onerror e in={
+  :local info [/tool/fetch url=("https://github.com/qingforge/xbox-download-proxy/releases/download/@VERSION@/xbox-" . $arch . ".tar") dst-path=xbox.tar check-certificate=yes http-max-redirect-count=4 as-value]
+  :set phase "verify"
+  $verify "xbox.tar" $sizeBytes $expected
+  :set phase "extract"
+  :local code (([/file/read file=xbox.tar offset=512 chunk-size=32768 as-value]->"data") . ([/file/read file=xbox.tar offset=33280 chunk-size=16384 as-value]->"data"))
+  :if ([:len $code]!=49152) do={:error "incomplete script"}
+  /file/add name=xbox-setup.rsc contents=$code
+  :if ([/file/get [find where name="xbox-setup.rsc"] contents]!=$code) do={:error "script mismatch"}
+  :set phase "install"
+  /import file-name=xbox-setup.rsc
+ } do={
+  :foreach f in=[/file/find where name="xbox-setup.rsc" or name="xbox.tar"] do={/file/remove $f}
+  :error ($phase . ": " . $e)
+ }
+ :foreach f in=[/file/find where name="xbox-setup.rsc" or name="xbox.tar"] do={/file/remove $f}
+}

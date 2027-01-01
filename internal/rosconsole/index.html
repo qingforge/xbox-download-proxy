@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RouterOS 管理 · Xbox Download Proxy</title>
+<style>
+:root{color-scheme:light;--bg:#f3f6f7;--paper:#fff;--fg:#142b34;--muted:#566d78;--line:#dbe4e6;--accent:#006751;--soft:#def5ec;--warn:#9b4a12;--warm:#fff4e3;--solid:#006751}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.65 system-ui,-apple-system,"PingFang SC",sans-serif}header{border-bottom:1px solid var(--line);background:var(--paper)}.wrap{max-width:1180px;padding:0 30px;margin:auto}
+h1,h2,h3,p{margin:0}h1{font-size:26px;letter-spacing:-.6px}h2{font-size:17px}h3{font-size:14px}p,small,.sub{color:var(--muted);font-size:13px}.bar,.row,.tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.bar,.row{justify-content:space-between}.bar{padding-block:15px}.brand{display:flex;align-items:center;gap:11px;font-size:16px;font-weight:720}
+.logo{width:33px;height:33px;color:white;background:var(--solid);border-radius:10px;padding:6px}
+main{padding-block:26px!important}.intro{margin-bottom:20px}.badge{display:inline-block;border-radius:50px;padding:4px 12px;background:var(--soft);color:var(--accent);font-weight:650;font-size:13px}
+.warn{background:var(--warm);color:var(--warn)}button,a,select,input{font:inherit;color:inherit}button,.button,select,input[type=password]{background:var(--paper);border:1px solid var(--line);padding:8px 14px;border-radius:8px;min-height:39px}button,.button{cursor:pointer;text-decoration:none;font-weight:560;display:inline-flex;justify-content:center;align-items:center}
+button:hover:not(:disabled),.button:hover{border-color:var(--accent);color:var(--accent)}button:disabled{cursor:not-allowed;opacity:.45}
+button.primary,.primary:hover:not(:disabled){background:var(--solid);color:white;border-color:var(--solid)}button.danger{color:var(--warn)}:focus-visible{outline:3px solid #50baa2;outline-offset:3px}
+[hidden]{display:none!important}.panel,#login{background:var(--paper);padding:21px 23px;border:1px solid var(--line);border-radius:14px;min-width:0;margin-bottom:16px}.split{display:grid;grid-template-columns:minmax(0,1.68fr) minmax(300px,1fr);gap:18px}
+.panel>.row+.row,.task{border-top:1px solid var(--line);margin-top:15px;padding-top:15px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);padding:18px 0}
+.stats>div{padding:0 22px;border-left:1px solid var(--line)}.stats>div:first-child{border:0}.stats b{font-size:21px;font-variant-numeric:tabular-nums;display:block}
+.banner{border-radius:9px;padding:11px 15px;margin-bottom:15px;overflow-wrap:anywhere}
+#login{max-width:435px;margin:10vh auto;padding:32px}#login input,#login button{width:100%;margin-top:14px}#login p{margin:12px 0}
+#names{display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;max-height:224px;overflow:auto;margin:10px 0;padding:4px 0}
+#names label{display:flex;gap:6px;align-items:center;min-height:32px;overflow-wrap:anywhere;cursor:pointer;font-size:13px}
+input[type=checkbox]{accent-color:var(--solid);width:16px;height:16px;flex-shrink:0}pre,code{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.7 ui-monospace,monospace;display:block}pre{padding:11px;background:var(--bg);border-radius:8px;max-height:240px;overflow:auto}
+#plan{border-top:3px solid var(--accent)}#plan p,.panel>p{margin-top:8px}.panel>.tools{margin-top:14px}details{margin:12px 0}summary{cursor:pointer;font-weight:600}details p{margin:8px 0}
+#trace{overflow:auto;max-height:244px}#trace div{font-size:12px;line-height:1.7;border-bottom:1px solid var(--line);padding:8px 0;overflow-wrap:anywhere}
+#confirm{margin-top:12px;width:100%}#errors{background:var(--warm);color:var(--warn)}.label{font-weight:620}#online{margin-left:auto}a{color:var(--accent)}.inline{margin-top:11px}
+@media(max-width:850px){.split{grid-template-columns:1fr;gap:0}.stats{grid-template-columns:1fr 1fr;row-gap:12px}.stats>div:nth-child(3){border:0}.wrap{padding-inline:16px}.panel{padding:16px}#plan{scroll-margin:14px}}
+@media(max-width:560px){.brand{font-size:14px}h1{font-size:23px}#names{grid-template-columns:1fr}.stats>div{padding:0 10px}.stats b{font-size:17px}.bar{gap:5px}.intro{align-items:flex-start}.tools{gap:7px}.panel .row{gap:10px}button,.button{padding:8px 11px}#online{margin:0}.logo{width:29px;height:29px}}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#10181c;--paper:#18252a;--fg:#e5f2ef;--muted:#a5bac4;--line:#31454c;--soft:#153f34;--accent:#75debc;--warm:#382a1f;--warn:#ffbf86}}
+</style>
+<header><div class="wrap bar"><div class="brand"><svg class="logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16v6H4zM4 15h16v5H4zM7 8h3m-3 9.5h3"/></svg>Xbox Download Proxy</div><span id="online" class="badge warn">本机管理</span><button id="logout" hidden>退出</button></div></header>
+<main class="wrap">
+<form id="login"><h1>RouterOS 管理</h1><p>双击「RouterOS 管理」自动登录，或使用本机备用口令。</p><label for="key">本机管理口令</label><input type="password" autocomplete="current-password" id="key" required placeholder="打开「维护」中的「查看口令」"><button class="primary">登录</button><p id="errorLogin" role="alert"></p></form>
+<div id="app" hidden>
+<div class="row intro"><div><h1>RouterOS 管理</h1><p id="subtitle"></p></div><div class="tools"><a id="proxy" class="button" target="_blank" rel="noopener noreferrer">代理管理页 ↗</a><button id="refresh">刷新状态</button></div></div>
+<div id="errors" class="banner" role="alert" hidden></div>
+<section id="pairBox" class="panel" hidden>
+<div class="row"><h2>首次连接 RouterOS</h2><button class="primary" id="copyPair">复制配对命令</button></div>
+<p id="pairText" role="status"></p>
+<p>在 WinBox 确认网关为 <b id="target"></b>，打开 New Terminal，粘贴整行并回车一次。连接后这里会自动更新。</p>
+<p class="sub">仅安装专用证书和轮询脚本。请勿分享命令。已配对的网关离线时，请检查电脑网络和网关时钟。</p>
+<textarea id="manual" aria-label="备用配对命令" style="width:100%" readonly hidden></textarea></section>
+<div id="alert" class="banner warn" hidden></div>
+<section class="panel stats"><div><small>容器状态</small><b id="state">—</b></div><div><small>网关运行时长</small><b id="uptime">—</b></div><div><small>网关处理器占用</small><b id="cpu">—</b></div><div><small>网关可用内存</small><b id="free">—</b></div></section>
+<div class="split"><div>
+<section class="panel" id="updates" hidden><div class="row"><h2>在线升级</h2><span id="appVersion" class="badge"></span></div>
+<p>从 GitHub 检查稳定版。升级会短暂中断管理页，保留当前版本用于回退，并替换更早的备份。配置与令牌不变。</p>
+<div class="row"><button class="primary" data-op="upgrade">检查更新</button><span id="upgradeState" role="status"></span></div></section>
+<section class="panel"><div class="row"><h2>容器与启动</h2><span class="sub" id="ram"></span></div>
+<div class="row"><div><h3 id="container">代理容器</h3><p>只操作绑定的镜像和接口</p></div><div class="tools"><button data-op="start">启动一次</button><button class="danger" data-op="stop">停止容器</button></div></div>
+<div class="row"><div><h3>随网关启动</h3><p id="boot">读取中</p></div><button id="bootBtn" data-op="boot-on">开启自启</button></div></section>
+<section class="panel"><div class="row"><h2>条件转发</h2><span class="badge">仅写入禁用规则</span></div>
+<p id="policy">读取代理已保存的域名，选择本次写入范围。</p>
+<div class="tools"><button id="load">读取已保存域名</button><button id="all">全选</button><button id="none">清空选择</button><span class="sub" id="count"></span></div>
+<div id="names"></div>
+<p id="scope"></p>
+<div class="tools"><button class="primary" data-op="install">预览写入</button><button data-op="rollback">回退所选组合</button><button data-op="cleanup">清理历史规则</button></div>
+<p>回退只匹配所选组合。清理覆盖此端点的历史组合，发现已启用项则拒绝。两者均保留其他项目的规则。</p></section>
+<section class="panel"><h2>网络访问</h2>
+<div class="row task"><div><h3>测试电脑 · 1053</h3><p id="mac"></p></div><button id="macBtn" data-op="pause-test">暂停访问</button></div>
+<div class="row"><div><h3>跨组证书验证 · 443</h3><p id="tls"></p></div><div class="tools"><button data-op="allow-tls">临时放行</button><button data-op="clear-tls">撤销放行</button></div></div>
+<p>仅限首条线路与地址库轮换候选。地址 15 分钟后自动失效，撤销时同时移除专用过滤规则。</p></section>
+</div><div>
+<section id="plan" class="panel" aria-live="polite"><div class="row"><h2>变更预览</h2><span id="stage" class="badge">等待操作</span></div>
+<h3 id="title" class="inline"></h3><p id="hint">选择左侧操作后先读取路由器差异，确认前不修改配置。</p><pre id="diff" hidden></pre><p id="deadline"></p><button class="primary" id="confirm" disabled>确认写入</button></section>
+<section class="panel"><div class="row"><h2>桥接与安装</h2><span id="version" class="sub"></span></div><p id="last"></p>
+<details id="setup"><summary>手动配对与卸载</summary>
+<p>将私有包解压，只上传 console-ca.crt 和 install-console.rsc。核对下方证书指纹后，通过 WinBox 导入安装脚本。安装后删除上传的两份文件。</p><code id="fp"></code>
+<pre>/import file-name=install-console.rsc</pre><p>安装包含独立凭据，仅限本机保管。移除前恢复测试访问并撤销临时放行，再按说明导入 remove-console.rsc。</p><button id="kit">下载私有配对包</button></details></section>
+<section class="panel"><h2>最近操作</h2><p>预览和执行分开记录。完整记录保存在本机。</p><div id="trace"></div></section>
+</div></div></div></main>
+<script>
+"use strict";
+const native=location.pathname==="/routeros/";
+const $=id=>document.getElementById(id),set=(id,x)=>$(id).textContent=x;
+let key="",status=null,timer,own="",loading=false,generation=0;
+const actions={
+ upgrade:["升级代理","确认后会校验镜像并切换容器。期间不要开始下载或测速。健康检查失败会尝试恢复当前版本。"],
+ start:["启动一次","启动已核对镜像的代理。会恢复原自动复查和测速计划，不会修改开机自启。"],
+ stop:["停止容器","代理管理页和测试解析将暂停。可在此独立页面恢复。"],
+ "boot-on":["开启自启","网关下次启动会自动运行此容器。若有内核故障记录，建议保持关闭。"],
+ "boot-off":["关闭自启","不影响本次正在运行的容器。"],
+ "pause-test":["暂停测试访问","在原白名单前添加两条仅针对测试电脑的 1053 丢弃规则。"],
+ "resume-test":["恢复测试访问","只移除本次配对创建的两条暂停规则，沿用原白名单。"],
+ "allow-tls":["临时放行","仅允许指定源地址通过绑定出口访问列出的候选地址，目标为 TCP 443。15 分钟后自动失效。"],
+ "clear-tls":["撤销放行","移除本次配对的临时目标和专用过滤规则。"],
+ install:["写入禁用规则","创建完整域名转发、两条端口转换和一个健康检查任务，均保持禁用。"],
+ rollback:["回退所选组合","删除与所选完整域名组合精确匹配的禁用项。"],
+ cleanup:["清理历史规则","移除本端点下带项目标记的历史禁用项，范围包括未勾选的组合。"]
+};
+const states={ready:"等待确认",pending:"等待路由器",dispatched:"已下发",failed:"未完成",succeeded:"路由器已确认",expired:"已过期"};
+const reasons={"release lookup failed":"无法读取 GitHub 发布信息，请检查网关时间、证书与网络。","release changed; check again":"发布版本已变化，请重新检查。","image verification failed":"镜像校验失败，已停止升级。","release download failed":"无法下载候选镜像，原容器继续运行。","busy or confirmation expired":"正在忙或确认已过期，请重新检查。","partial change possible; check preview":"可能只执行了一部分，请检查实际状态。","rules changed; preview again":"路由器状态已变化，请重新预览。","conflict or enabled rule; no changes":"存在冲突或已启用规则，本次未写入。","target or state changed":"目标、权限或当前状态不满足要求。请检查镜像、接口和现有规则。"};
+const show=e=>{$("errors").hidden=!e;set("errors",e?.message||"")};
+async function api(name,body={}){
+ const r=await fetch((native?"/routeros/":"/")+name,{method:"POST",cache:"no-store",headers:{"Authorization":"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(18500)});
+ if(r.status===403 && name==="status" && key){clearInterval(timer);sessionStorage.removeItem("console-session");$("app").hidden=$("logout").hidden=true;$("login").hidden=false;set("errorLogin","会话已失效，请重新双击应用。");key=""}
+ if(!r.ok)throw Error(await r.text()||"管理服务不可用");
+ return name==="kit"?r.blob():r.json()
+}
+const selected=()=>[...$("names").querySelectorAll("input:checked")].map(e=>e.value);
+function syncNames(){
+ own="";set("count","已选 "+selected().length+" 个域名");renderJob()
+}
+function names(items,checked){
+ $("names").replaceChildren(...items.map(h=>{
+ const l=document.createElement("label"),i=document.createElement("input");i.type="checkbox";i.value=h;i.checked=checked;i.onchange=syncNames;l.append(i,h);return l
+ }));syncNames()
+}
+function renderJob(){
+ const j=status?.Job;
+ $("confirm").disabled=true;
+ if(!j)return;
+ const [label,info]=actions[j.Action],ok=j.State==="ready",sec=Math.ceil((j.Expires-Date.now())/1000);
+ set("stage",states[j.State]);set("title",label+(j.Count?" · "+j.Count+" 项":""));
+ set("hint",j.State==="failed"?(reasons[j.Message]||j.Message):j.State==="expired"?"请重新读取实际状态后再操作。":ok&&!j.Count?"无需变更。":info);
+ const a=[["install","rollback","cleanup"].includes(j.Action)?j.Endpoint:status.Config.Container+" · "+status.Config.Interface];
+ if(j.Hosts?.length)a.push(...j.Hosts);
+ if(j.Targets?.length)a.push(...j.Targets);
+ if(j.Stamp?.includes("|"))a.push(...j.Stamp.split("|").slice(1).map(x=>x.replace(/^forward/,"域名 ").replace(/^port/,"端口 ").replace(/^schedule/,"任务 ")));
+ if(j.Action.includes("tls"))a.push(status.Config.Source+" → "+status.Config.WAN+" · 443");
+ if(j.Action.includes("test"))a.push(status.Config.Client+" · UDP / TCP");
+ if(j.Action==="upgrade"){
+ if(ok&&!j.Count)set("hint","已是当前稳定版或更新版本。");
+ if(ok){const [,from,to,arch,id,size]=j.Stamp.split("|");a.splice(0,a.length,from+" → "+to,arch+" · "+(Number(size)/1048576).toFixed(1)+" MiB","镜像 "+id)}
+ if(!j.Preview&&j.State==="dispatched")set("hint","正在下载、验证和切换。管理页将自动重连，请稍候。")
+ }
+ set("diff",a.join("\n"));$("diff").hidden=false;
+ const enabled=ok&&j.Count>0&&j.ID===own&&sec>0&&status.Online&&!loading;
+ set("deadline",ok&&j.Count?(enabled?"请在 "+sec+" 秒内确认":"请在本页重新预览"):"");
+ set("confirm","确认"+label);$("confirm").disabled=!enabled
+}
+function render(d){
+ status=d;
+ $("pairBox").hidden=native||d.Online;
+ set("target",d.Config.Router);
+ if(d.Online){$("manual").value="";$("manual").hidden=true;pairUntil=0}
+ else if(!native)updatePair();
+ const c=d.Config,m=d.Metrics,online=d.Online,run=m.State==="running",on=m.Auto==="true";
+ const val=x=>online?x:"—",memory=x=>Number(x)>=0?(Number(x)/1048576).toFixed(1)+" MiB":"—";
+ $("updates").hidden=!native||!m.AppVersion;
+ set("appVersion",m.AppVersion||"");
+ const info=(m.Upgrade||"").split(" ");
+ const phase=({installed:"升级成功",verified:"镜像校验通过",switching:"切换中",downloading:"正在下载",reverted:"已回退，未安装"})[info[0]];
+ const applying=d.Job?.Action==="upgrade"&&!d.Job.Preview&&["pending","dispatched"].includes(d.Job.State);
+ set("upgradeState",applying?"正在升级，等待路由器返回结果…":phase?phase+" "+(info[1]||""):m.Upgrade||"");
+ if(online&&["installed","reverted"].includes(info[0])&&!d.Job){show(null);set("title","当前版本 "+m.AppVersion);set("stage",phase);set("hint",info[0]==="reverted"?"新版健康检查未通过，已重新连接旧版本。":"已收到新版心跳，请刷新页面加载新版界面。");$("diff").hidden=true;set("deadline","")}
+ set("online",online?"● 桥接在线":"○ 桥接离线");$("online").className=online?"badge":"badge warn";
+ set("subtitle",c.Router+"  /  "+c.Interface+"  /  "+c.Proxy);
+ set("version",m.Version?"RouterOS "+m.Version:"");set("state",val(({running:"运行中",stopped:"已停止",transition:"切换中",mismatch:"目标不匹配"})[m.State]||"未知"));
+ set("uptime",val(m.Uptime));set("free",val(memory(m.Free)));set("cpu",val(m.CPU+"%"));set("ram","容器内存 "+val(memory(m.Memory)));
+ set("container",c.Container);set("boot",val(on?"已开启":"已关闭"));set("bootBtn",on?"关闭自启":"开启自启");$("bootBtn").dataset.op=on?"boot-off":"boot-on";
+ set("last",d.Last>0?"最近上报 "+new Date(d.Last).toLocaleString("zh-CN",{hour12:false})+" · 每 10 秒检查一次":"等待首次上报。已安装时请检查本机服务、证书和源地址。");
+ if(native){
+   $("proxy").removeAttribute("target");
+   if(!online)set("last","等待 RouterOS 上报。请检查本机调度任务、证书与源地址。")
+ }
+ set("fp",d.Fingerprint);$("proxy").href="https://"+c.Proxy+":18443/dashboard/#preference";
+ set("scope","网关上有 "+val(m.Rules)+" 条项目转发。写入前请读取最新策略。");
+ set("mac",c.Client+" · "+val(m.Test==="0"?"沿用原访问规则":m.Test==="2"?"已暂停":"规则不完整"));set("macBtn",Number(m.Test)>0?"恢复访问":"暂停访问");$("macBtn").dataset.op=Number(m.Test)>0?"resume-test":"pause-test";
+ set("tls",c.Source+" · "+c.WAN+" · "+val(m.Firewall)+" 个临时地址");
+ $("alert").hidden=online&&!Number(m.Kernel)&&m.State!=="mismatch";
+ set("alert",!online?"等待网关上报，连接前所有配置写入均已锁定。":m.State==="mismatch"?"容器标识或镜像不匹配，操作已锁定。":"网关日志含上次启动的内核故障记录。请检查日志后再启动容器或开启自启。");
+ const busy=loading||["pending","dispatched"].includes(d.Job?.State);
+ document.querySelectorAll("[data-op]").forEach(el=>{
+ const op=el.dataset.op;el.disabled=!online||busy||!["running","stopped"].includes(m.State)||(op==="start"&&run)||(["stop","install","allow-tls"].includes(op)&&!run)||(op==="allow-tls"&&Number(m.Firewall)>0)
+ });
+ $("trace").replaceChildren(...(d.Events||[]).map(x=>{const a=document.createElement("div");a.textContent=x.replace(/ ([a-z-]+) preview=(true|false)/,(_,op,b)=>" "+(actions[op]?.[0]||op)+(b==="true"?" · 预览":" · 确认")).replace(/ ([a-z-]+) (ready|succeeded|failed)/,(_,op,stage)=>" "+(actions[op]?.[0]||op)+" · "+states[stage]);return a}));
+ renderJob()
+}
+async function refresh(){
+ if(!key||loading)return;
+ const n=++generation;
+ try{const v=await api("status");if(generation===n)render(v)}
+ catch(e){if(n!==generation)return;own="";if(status)render({...status,Online:false});if(status?.Job?.Action==="upgrade"&&status.Job.State==="dispatched"&&!status.Job.Preview){set("stage","正在重连");return}show(e)}
+}
+async function submit(action,confirmID=""){
+ if(loading||!status.Online)return;
+ const hosts=["install","rollback"].includes(action)?selected():[];
+ if(["install","rollback"].includes(action)&&!hosts.length)return show(Error("请先选择域名。"));
+ if(confirmID&&(!own||own!==status.Job?.ID||status.Job.Action!==action||!window.confirm(actions[action][0]+" · "+status.Job.Count+" 项\n"+actions[action][1])))return;
+ loading=true;generation++;show(null);own="";render(status);
+ try{
+ const v=await api("plan",{Action:action,Hosts:hosts,Confirm:confirmID});
+ if(!key)return;
+ own=v.ID;status.Job=v;renderJob();
+ if(innerWidth<851)$("plan").scrollIntoView({block:"start"})
+ }catch(e){show(e)}finally{loading=false;refresh()}
+}
+async function login(){
+ try{const v=await api("status");$("login").hidden=true;$("app").hidden=$("logout").hidden=false;
+ if(native)sessionStorage.setItem("xdp_token",key);render(v);names(v.Domains,false);$("setup").open=false;timer=setInterval(refresh,2400)}
+ catch(e){key="";set("errorLogin",e.message)}
+};
+let pairUntil=0;
+function updatePair(){
+ const sec=Math.ceil((pairUntil-Date.now())/1000);
+ set("pairText",sec>0?($("manual").hidden?"命令已复制":"请手动复制下方命令")+"，请在 "+sec+" 秒内使用。":pairUntil?"命令已过期或已使用，请重新复制。":"只需首次配对。每条命令有效 3 分钟，只可使用一次。");
+ if(sec<=0){$("manual").hidden=true;$("manual").value=""}
+}
+$("copyPair").onclick=async()=>{
+ const b=$("copyPair"),m=$("manual"); b.disabled=true;show(null);
+ try{
+ const {Command}=await api("pair");
+ m.value="";m.hidden=true;pairUntil=Date.now()+179000;
+ try{await navigator.clipboard.writeText(Command)}catch{m.value=Command;m.hidden=false;m.select()}
+ updatePair()
+ }catch(e){show(e)}finally{b.disabled=false}
+};
+$("login").onsubmit=e=>{e.preventDefault();key=$("key").value.trim();$("key").value="";login()};
+$("logout").onclick=async()=>{clearInterval(timer);sessionStorage.removeItem("console-session");try{await api("logout")}finally{key="";location.reload()}};
+async function launch(){
+ if(native){
+  $("setup").hidden=true;$("kit").hidden=true;
+  set("online","路由器内置管理");
+  set("proxy","返回代理管理");
+  $("login").querySelector("p").textContent="使用现有代理管理员令牌登录。";
+  $("login").querySelector("label").textContent="管理员令牌";
+  $("key").placeholder="输入代理管理员令牌";
+  $("ram").closest("section").querySelector(".tools").hidden=true;
+  $("container").nextElementSibling.textContent="当前管理页随代理一起运行。容器启停请使用 RouterOS。";
+  $("setup").parentElement.querySelector("h2").textContent="RouterOS 连接";
+  $("logout").onclick=()=>{sessionStorage.removeItem("xdp_token");location.replace("/dashboard/")};
+  key=sessionStorage.getItem("xdp_token")||"";
+  if(key)await login();
+  return
+ }
+ const p=new URLSearchParams(location.hash.slice(1));
+ if(!p.has("launch")){
+  key=sessionStorage.getItem("console-session")||"";
+  if(key)await login();
+  return
+ }
+ history.replaceState(null,"","/");
+ key=p.get("launch");
+ try{
+ const a=await api("exchange");key=a.Session;sessionStorage.setItem("console-session",key);
+ if(p.has("copied"))pairUntil=Number(p.get("copied"));
+ await login()
+ }catch(e){key="";set("errorLogin",e.message)}
+}
+launch();
+$("load").onclick=async()=>{try{const a=await api("policy");names(a.Domains,true);set("policy","代理已保存 "+a.Domains.length+" 个域名，跨组 "+a.Cross+" 个。仅信任 "+a.Networks.join("、"));show(null)}catch(e){show(e)}};
+$("refresh").onclick=()=>{show(null);refresh()};
+$("all").onclick=()=>{for(const i of $("names").querySelectorAll("input"))i.checked=true;syncNames()};
+$("none").onclick=()=>{for(const i of $("names").querySelectorAll("input"))i.checked=false;syncNames()};
+$("kit").onclick=async()=>{try{const b=await api("kit"),a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="routeros-private.zip";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}catch(e){show(e)}};
+$("confirm").onclick=()=>submit(status.Job.Action,own);
+document.querySelectorAll("[data-op]").forEach(b=>b.onclick=()=>submit(b.dataset.op));
+</script></html>

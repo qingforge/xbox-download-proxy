@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import ipaddress
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -13,7 +14,20 @@ import tempfile
 import time
 import urllib.request
 
-VERSION = "v0.2.0"
+
+def _load_default_version() -> str:
+    env_ver = os.environ.get("VERSION", "").strip()
+    if env_ver:
+        return env_ver
+    ver_file = Path(__file__).resolve().parents[1] / "VERSION"
+    if ver_file.is_file():
+        txt = ver_file.read_text(encoding="utf-8").strip()
+        if txt:
+            return txt
+    return "v0.2.0"
+
+
+VERSION = _load_default_version()
 BASE = "https://github.com/qingforge/xbox-download-proxy/releases/download/" + VERSION + "/"
 ARCH = {"x86_64": "amd64", "arm64": "arm64"}
 PRIVATE = tuple(map(ipaddress.ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
@@ -41,8 +55,41 @@ def validate(args):
     return sources
 
 
-def archive_info(folder, arch):
-    name = f"xbox-download-proxy-{VERSION}-{arch}.tar"
+def dns_env(args):
+    mode = getattr(args, "dns_mode", "")
+    raw = getattr(args, "dns_networks", "")
+    upstream = getattr(args, "dns_upstream", "")
+    if not mode:
+        require(not raw and not upstream, "Select a DNS mode first")
+        return {}
+    require(mode in ("standalone", "conditional", "benchmark"), "Invalid DNS mode")
+    require(getattr(args, "state_mount", "").strip(), "DNS mode requires a writable /state mount list")
+    values = {"XBOX_DOWNLOAD_PROXY_DNS_MODE": mode,
+              "XBOX_DOWNLOAD_PROXY_STATE": "/state/settings.json"}
+    port = getattr(args, "dns_port", 1053)
+    require(1024 <= port <= 65535 and port not in (args.port, getattr(args, "management_port", 18443)),
+            "DNS requires a separate unprivileged port")
+    if raw:
+        nets = [ipaddress.IPv4Network(x.strip(), strict=True) for x in raw.split(",")]
+        require(len(nets) <= 32 and len(set(nets)) == len(nets) and
+                all(any(n.subnet_of(r) for r in PRIVATE) for n in nets), "Use distinct private DNS subnets")
+        values["XBOX_DOWNLOAD_PROXY_DNS_NETWORKS"] = ",".join(map(str, nets))
+        values["XBOX_DOWNLOAD_PROXY_DNS_LISTEN"] = f"{args.listen}:{port}"
+    else:
+        require(mode == "benchmark", "Specify --dns-networks for the LAN or forwarder")
+    if upstream:
+        servers = [ipaddress.IPv4Address(x.strip()) for x in upstream.split(",")]
+        require(len(servers) <= 2 and len(set(servers)) == len(servers) and
+                all(str(a) not in [args.listen, *args.sources.split(",")] and
+                    ((a.is_global and not a.is_multicast) or any(a in r for r in PRIVATE)) for a in servers),
+                "Expected one or two independent upstream resolvers")
+        values["XBOX_DOWNLOAD_PROXY_DNS_UPSTREAM"] = ",".join(map(str, servers))
+    return values
+
+
+def archive_info(folder, arch, version=None):
+    ver = version or VERSION
+    name = f"xbox-download-proxy-{ver}-{arch}.tar"
     path = folder / name
     require(0 < path.stat().st_size < 32 << 20, "Invalid image size")
     expected = [line.split()[0] for line in (folder / "SHA256SUMS").read_text().splitlines()
@@ -60,7 +107,7 @@ def archive_info(folder, arch):
         require(image["architecture"] == arch and image["os"] == "linux", "Wrong platform")
         require(image["config"]["User"] == "65534:65534" and image["config"]["Entrypoint"] == ["/xbox-download-proxy"],
                 "Unexpected image user or entrypoint")
-        require(image["config"]["Labels"]["org.opencontainers.image.version"] == VERSION, "Wrong image version")
+        require(image["config"]["Labels"]["org.opencontainers.image.version"] == ver, "Wrong image version")
     return path, hashlib.sha256(raw).hexdigest()
 
 
@@ -90,6 +137,7 @@ class SSH:
 
 def install(args, connection, folder):
     sources = validate(args)
+    dns = dns_env(args)
     run = connection.run
     name, veth = args.name, args.veth
     env = name + "-env"
@@ -117,11 +165,34 @@ def install(args, connection, folder):
         fetch(folder, arch)
     path, image_id = archive_info(folder, arch)
     values = {"XBOX_DOWNLOAD_PROXY_LISTEN": f"{args.listen}:{args.port}", "XBOX_DOWNLOAD_PROXY_CLIENT": args.client}
+    values.update(dns)
     if sources:
         values["XBOX_DOWNLOAD_PROXY_SOURCES"] = ",".join(sources)
-    if args.dashboard:
+    if getattr(args, "control", False):
+        admin_token = getattr(args, "admin_token", "") or os.environ.get("XBOX_DOWNLOAD_PROXY_ADMIN_TOKEN", "")
+        require(re.fullmatch(r"[a-zA-Z0-9_.~+=/-]{16,256}", admin_token), "Control mode requires >= 16-char XBOX_DOWNLOAD_PROXY_ADMIN_TOKEN")
+        require(getattr(args, "state_mount", "").strip(), "Control mode requires a persistent /state mount")
+        management = getattr(args, "management_port", 18443)
+        require(1024 <= management <= 65535 and management != args.port, "Invalid HTTPS management port")
+        values["XBOX_DOWNLOAD_PROXY_MGMT_TLS_LISTEN"] = f"{args.listen}:{management}"
+        values["XBOX_DOWNLOAD_PROXY_MGMT_ONLY_TLS"] = "1"
+        values["XBOX_DOWNLOAD_PROXY_DASHBOARD"] = "control"
+        values["XBOX_DOWNLOAD_PROXY_ADMIN_TOKEN"] = admin_token
+        values["XBOX_DOWNLOAD_PROXY_PERSIST"] = "1"
+        values["XBOX_DOWNLOAD_PROXY_STATE"] = "/state/settings.json"
+    elif args.dashboard:
         values["XBOX_DOWNLOAD_PROXY_DASHBOARD"] = "1"
+    state_mount = getattr(args, "state_mount", "").strip()
+    if state_mount:
+        require(re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,30}", state_mount), "Unsafe RouterOS mount name")
+        require(run(f'/container mounts print count-only where list="{state_mount}" and dst="/state"') == "1"
+                and run(f'/container mounts print count-only where list="{state_mount}"') == "1",
+                "Expected a dedicated mount list mapped only to /state")
     print("Verified", arch, image_id, "target", name, veth, "root", root)
+    if dns:
+        print("DNS initial mode", args.dns_mode, "endpoint", dns.get("XBOX_DOWNLOAD_PROXY_DNS_LISTEN", "loopback"),
+              "scope", dns.get("XBOX_DOWNLOAD_PROXY_DNS_NETWORKS", "loopback"))
+        print("Existing saved policy takes precedence. No DNS redirection, DHCP or firewall changes.")
     if not args.apply:
         print("Preflight only. Pass --apply to upload and start.")
         return
@@ -130,9 +201,13 @@ def install(args, connection, folder):
             "Upload size mismatch")
     for key, value in values.items():
         cmd = f'/container envs add list="{env}" key="{key}" value="{value}"'
-        require(run(cmd + '; :put "OK"') == "OK", "Failed to add " + key)
+        try:
+            require(run(cmd + '; :put "OK"') == "OK", "Failed to add " + key)
+        except subprocess.SubprocessError:
+            raise ValueError("SSH environment write failed: " + key) from None
+    mount_opt = f' mountlists="{state_mount}"' if state_mount else ""
     cmd = (f'/container add name="{name}" file="{tar}" interface="{veth}" root-dir="{root}" '
-           f'envlists="{env}" logging=yes start-on-boot=no memory-high=134217728 memory-max=268435456')
+           f'envlists="{env}"{mount_opt} logging=yes start-on-boot=no memory-high=134217728 memory-max=268435456')
     require(run(cmd + '; :put "OK"') == "OK", "Container import failed")
     selector = f'[find where name="{name}"]'
     for _ in range(60):
@@ -148,8 +223,11 @@ def install(args, connection, folder):
     time.sleep(5)
     require(run(f'/container print count-only where name="{name}" and running=yes') == "1",
             "Container did not stay running")
-    print("Running. Test the explicit proxy at", values["XBOX_DOWNLOAD_PROXY_LISTEN"], "from your allowed client.")
-    if args.dashboard:
+    print("Container running. Verify the effective mode and listeners before any client changes.")
+    if getattr(args, "control", False):
+        print("Verify the certificate fingerprint before login. Dashboard: https://" +
+              values["XBOX_DOWNLOAD_PROXY_MGMT_TLS_LISTEN"] + "/dashboard/")
+    elif args.dashboard:
         print("Dashboard: http://" + values["XBOX_DOWNLOAD_PROXY_LISTEN"] + "/dashboard/")
 
 
@@ -161,9 +239,17 @@ def main():
     p.add_argument("--name", default="xbox-download-proxy")
     p.add_argument("--listen", required=True)
     p.add_argument("--client", required=True)
+    p.add_argument("--management-port", default=18443, type=int, help="Dedicated HTTPS management port for --control")
     p.add_argument("--port", default=18080, type=int)
     p.add_argument("--sources", default="", help="One to eight comma-separated local source addresses. Omit for default route.")
+    p.add_argument("--dns-mode", choices=("standalone", "conditional", "benchmark"), default="")
+    p.add_argument("--dns-networks", default="", help="Trusted private IPv4 prefixes, or the forwarding server /32")
+    p.add_argument("--dns-upstream", default="", help="One or two independent IPv4 resolvers, comma-separated")
+    p.add_argument("--dns-port", default=1053, type=int)
     p.add_argument("--dashboard", action="store_true", help="Enable the read-only dashboard for the allowed client")
+    p.add_argument("--control", action="store_true", help="Enable authenticated management control mode (requires XBOX_DOWNLOAD_PROXY_ADMIN_TOKEN)")
+    p.add_argument("--state-mount", default="", help="Optional pre-created RouterOS mount name mapped to /state")
+    p.add_argument("--ext-url", default="", help="Optional deployment-approved Extension Service URL")
     p.add_argument("--dist", type=Path, help="Use local archive and checksums")
     p.add_argument("--apply", action="store_true", help="Upload, import and start after checks")
     args = p.parse_args()

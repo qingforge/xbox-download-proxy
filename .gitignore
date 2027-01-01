@@ -9,3 +9,4 @@ dist/
 bin/
 __pycache__/
 .DS_Store
+!deploy/routeros-dns-bridge.rsc

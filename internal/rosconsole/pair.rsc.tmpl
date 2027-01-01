@@ -1,0 +1,26 @@
+{
+ :local cf "xbox-@ID@.crt";
+ :local sf "xbox-@ID@.rsc";
+ :local pin "@FP@";
+ :if ([:len [/system/script/find where name="xbox-local-agent"]]>0 || [:len [/system/scheduler/find where name="xbox-local-agent"]]>0 || [:len [/system/scheduler/find where name="xbox-dns-agent" and !disabled]]>0) do={:error "existing agent"};
+ :if ([:len [/container/find where name="@CONTAINER@" and image-id="@IMAGE@" and interface="@VETH@" and privileged=no]]!=1) do={:error "wrong target"};
+ :if ([:len [/file/find where name=$cf or name=$sf]]>0 || [:len [/certificate/find where fingerprint=$pin]]>0) do={:error "existing files or certificate"};
+ :local doneOK false;
+ :do {
+ /file/add name=$cf contents=@PEM@;
+ /certificate/import file-name=$cf passphrase="" trusted=no trust-store=fetch;
+ :local ci [/certificate/find where fingerprint=$pin and trust-store=fetch];
+ :if ([:len $ci]!=1) do={:error "fingerprint"};
+ /certificate/set $ci trusted=yes;
+ :local res [/tool/fetch url="https://@CLIENT@:19443/pair" src-address=@ROUTER@ check-certificate=yes http-max-redirect-count=0 http-method=post http-header-field="X-Setup-Code: @CODE@" http-data="pair" dst-path=$sf as-value];
+ :if (($res->"status")!="finished") do={:error "fetch"};
+ /import file-name=$sf;
+ :if ([:len [/system/scheduler/find where name="xbox-local-agent"]]=1) do={:set doneOK true}
+ } on-error={:put "Check clock, network, code and permissions"};
+ :foreach f in=[/file/find where name=$cf or name=$sf] do={/file/remove $f};
+ :if (!$doneOK) do={
+ :if ([:len [/system/script/find where name="xbox-local-agent"]]=0) do={:foreach c in=[/certificate/find where fingerprint=$pin and trust-store=fetch] do={/certificate/remove $c}};
+ :error "pair failed"
+ };
+ :put "Xbox bridge installed"
+}

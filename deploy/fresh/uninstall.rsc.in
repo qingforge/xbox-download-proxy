@@ -1,0 +1,17 @@
+{
+ :local tag "xbox-fresh-@MARK@"
+ :if ([:len [/interface/veth/find where name="veth-xbox" and comment=$tag]]!=1) do={:error "installation tag mismatch"}
+ :if ([:len [/container/find where name="xbox-proxy" and comment~"^xbox-managed-v" and interface="veth-xbox" and privileged=no]]!=1) do={:error "check container identity"}
+ :if ([:len [/ip/dns/static/find where comment~"^xbox-download-proxy-dns-172[.]29[.]253[.]2-"]]>0) do={:error "clear managed DNS entries first"}
+ :if ([:len [/ip/firewall/connection/find where dst-address=172.29.253.2 and src-address!=172.29.253.1 and tcp-state=established]]>0 || [:len [/ip/firewall/connection/find where src-address=172.29.253.3 and tcp-state=established]]>0) do={:error "close dashboard and wait for idle"}
+ :foreach x in=[/container/find where interface="veth-xbox"] do={
+   :local nm [/container/get $x name]
+   :local folder [:tostr [/container/get $x root-dir]]
+   :local meta [:tostr [/container/get $x comment]]
+   :local ident [:tostr [/container/get $x image-id]]
+   :if ([:len $ident]!=64 || !($meta~"^xbox-managed-v") || ($nm!="xbox-proxy" && $nm!="xbox-previous") || ($folder!="/xbox-root" && $folder!=("/xbox-slot-" . [:pick $ident 0 12])) || [:pick $meta ([:len $meta]-64) [:len $meta]]!=$ident || [/container/get $x privileged] || [:tostr [/container/get $x envlists]]!="xbox-proxy" || [:tostr [/container/get $x mountlists]]!="xbox-proxy") do={:error "unexpected container"}
+ }
+ :if ([:len [/system/script/job/find where script="xbox-proxy"]]>0) do={:error "agent busy; retry later"}
+ @REMOVE@
+ :put "Uninstalled; keep xbox-state private"
+}

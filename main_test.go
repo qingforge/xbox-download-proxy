@@ -8,19 +8,62 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"sync"
 	"testing"
 	"time"
+
+	sel "github.com/qingforge/xbox-download-proxy/selector"
 )
 
-func init() { names = []string{"line-1", "line-2", "line-3"} }
+var (
+	testRoutersMu sync.Mutex
+	testRouters   []*router
+	testPools     []*bufferPool
+)
+
+func init() {
+	names = []string{"line-1", "line-2", "line-3"}
+	onNewRouterForTest = func(r *router) {
+		testRoutersMu.Lock()
+		testRouters = append(testRouters, r)
+		testRoutersMu.Unlock()
+	}
+}
+
+func drainTestRouters() {
+	testRoutersMu.Lock()
+	pending := testRouters
+	pools := testPools
+	testPools = nil
+	testRouters = nil
+	testRoutersMu.Unlock()
+	for _, r := range pending {
+		r.stopScan()
+	}
+	// Each one-minute idle timer captures a pool embedded in the fixture.
+	// Stop it before the next case so large synthetic upstreams aren't retained.
+	for _, p := range pools {
+		p.purge()
+	}
+}
 
 func fixture() *server {
+	drainTestRouters()
+	nodes.resetEpoch(nodes.currentEpoch() + 1)
+	downloads.resetForTest()
+	dnsSvc.clearRecords()
+	dnsSvc.plainUpstreamCount.Store(0)
 	routes := newRouter()
+	routes.probe = func(context.Context) []sel.Candidate { return nil }
 	routes.cached = ranking{Order: []string{"line-1", "line-3", "line-2"}, At: time.Now()}
-	return &server{routes: routes, slots: gate{capacity: 16, maxWait: 32}, buffered: gate{capacity: 8, maxWait: 16}, open: func(_ context.Context, wan, host, method, uri string, h http.Header) (*http.Response, netip.Addr, error) {
+	s := &server{store: routes.store, routes: routes, slots: gate{capacity: 16, maxWait: 32}, buffered: gate{capacity: 8, maxWait: 16}, open: func(_ context.Context, wan, host, method, uri string, h http.Header) (*http.Response, netip.Addr, error) {
 		b := bytes.Repeat([]byte{wan[1]}, 131072)
 		return &http.Response{StatusCode: 206, Header: http.Header{"Content-Range": {"bytes 0-131071/309714493"}}, ContentLength: int64(len(b)), Body: io.NopCloser(bytes.NewReader(b))}, netip.MustParseAddr("192.0.2.4"), nil
 	}}
+	testRoutersMu.Lock()
+	testPools = append(testPools, &s.pool, &s.segments)
+	testRoutersMu.Unlock()
+	return s
 }
 func get(s *server, host string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest("GET", "http://"+host+testPath, nil)

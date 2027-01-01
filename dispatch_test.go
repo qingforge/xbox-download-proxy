@@ -11,10 +11,18 @@ import (
 
 func TestAsync(t *testing.T) {
 	s := newRouter()
+	cfg := cloneSettings(s.store.config())
+	cfg.AutoTest = true
+	if _, _, err := s.store.update(cfg, "save", "test", "admin", 0, false); err != nil {
+		t.Fatal(err)
+	}
+	fixedNow := time.Now()
+	s.nowFn = func() time.Time { return fixedNow }
+	s.memFn = func() memoryStats { return memoryStats{} }
 	var calls atomic.Int32
 	done := make(chan struct{})
 	s.probe = func(context.Context) []sel.Candidate { calls.Add(1); <-done; return nil }
-	s.cached = ranking{Order: []string{"line-3", "line-1", "line-2"}, At: time.Now().Add(-2 * time.Minute)}
+	s.cached = ranking{Order: []string{"line-3", "line-1", "line-2"}, At: fixedNow.Add(-2 * time.Minute)}
 	var wg sync.WaitGroup
 	for i := 0; i < 32; i++ {
 		wg.Add(1)
@@ -38,6 +46,56 @@ func TestAsync(t *testing.T) {
 	}
 	if _, b, g := s.refresh(); calls.Load() != 1 || b || g != 1 {
 		t.Fatal(calls.Load(), b, g)
+	}
+}
+
+func TestRefreshMemoryPressureSkipAndRecover(t *testing.T) {
+	s := newRouter()
+	cfg := cloneSettings(s.store.config())
+	cfg.AutoTest = true
+	if _, _, err := s.store.update(cfg, "save", "test", "admin", 0, false); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	var pressure atomic.Bool
+	pressure.Store(true)
+	s.nowFn = func() time.Time { return now }
+	s.memFn = func() memoryStats {
+		p := pressure.Load()
+		return memoryStats{Warning: p, Pressure: p}
+	}
+	var calls atomic.Int32
+	done := make(chan struct{})
+	s.probe = func(context.Context) []sel.Candidate {
+		calls.Add(1)
+		<-done
+		return nil
+	}
+	s.cached = ranking{Order: []string{"line-2", "line-1", "line-3"}, At: now.Add(-2 * time.Minute)}
+
+	// 1. Under memory pressure (>= 192 MiB), refresh MUST skip background probe while still returning cached ranking
+	v, measuring, gen := s.refresh()
+	if measuring || calls.Load() != 0 || gen != 0 || v.Order[0] != "line-2" {
+		t.Fatalf("expected refresh skipped under memory pressure: measuring=%t calls=%d gen=%d order=%v", measuring, calls.Load(), gen, v.Order)
+	}
+
+	// 2. Once memory pressure clears, refresh immediately recovers and starts single-flight scan
+	pressure.Store(false)
+	_, measuring2, _ := s.refresh()
+	if !measuring2 {
+		t.Fatal("expected refresh to recover and start scan once pressure cleared")
+	}
+	s.mu.Lock()
+	ch := s.scan
+	s.mu.Unlock()
+	close(done)
+	select {
+	case <-ch:
+	case <-time.After(time.Second):
+		t.Fatal("recovered probe stalled")
+	}
+	if _, b, g := s.refresh(); calls.Load() != 1 || b || g != 1 {
+		t.Fatalf("unexpected post-recovery state: calls=%d measuring=%t gen=%d", calls.Load(), b, g)
 	}
 }
 

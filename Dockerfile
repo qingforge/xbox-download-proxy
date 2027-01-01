@@ -10,6 +10,7 @@ COPY --chmod=0555 dist/xbox-download-proxy-${TARGETARCH} /xbox-download-proxy
 COPY dist/cacert.pem /etc/ssl/certs/ca-certificates.crt
 COPY NOTICE /NOTICE
 COPY LICENSE /LICENSE
+COPY --chown=65534:65534 state/ /state/
 USER 65534:65534
-EXPOSE 18080
+EXPOSE 18080 18443 1053/tcp 1053/udp
 ENTRYPOINT ["/xbox-download-proxy"]

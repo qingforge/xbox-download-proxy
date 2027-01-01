@@ -1,4 +1,7 @@
 name: Test and publish Xbox Download Proxy
+concurrency:
+  group: xbox-download-proxy-${{ github.ref }}
+  cancel-in-progress: false
 on:
   pull_request:
   push:
@@ -9,7 +12,7 @@ on:
 permissions:
   contents: read
 jobs:
-  verify:
+  fast-offline-verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -20,16 +23,50 @@ jobs:
         with:
           go-version: stable
           cache: false
-      - name: Test Go and build both offline images
+      - name: Run offline unit, race, memory-limit, UI, and packaging verification
         run: |
-          go vet ./...
-          go test -race -count=1 ./...
-          VERSION=v0.2.0 ./build.sh
+          XBOX_VERIFY_SOAK=15s sh scripts/verify-all.sh
+  verify:
+    needs: fast-offline-verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: stable
+          cache: false
+      - name: Build dual-arch offline images and run container integration checks
+        run: |
+          ver="$(tr -d ' \t\r\n' < VERSION)"
+          VERSION="$ver" ./build.sh
           python3 -B -m unittest discover -s tests
           python3 -B deploy/kit.py
+          python3 -B deploy/fresh/release.py dist/cacert.pem dist/routeros
+          (cd dist/routeros && sha256sum --check ROUTEROS-SHA256SUMS)
           node tests/assistant.mjs
+          node tests/dashboard_ui.mjs
           ./tests/smoke.sh
           ./tests/multiline.sh
+          ./tests/domain-recovery.sh
+          (cd dist && sha256sum --check BINARIES.SHA256SUMS && sha256sum --check SHA256SUMS)
+  scheduled-soak:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: stable
+          cache: false
+      - name: Run extended isolated stability soak
+        run: |
+          sh tests/soak.sh 30m
   publish:
     needs: verify
     if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'qingforge/xbox-download-proxy'
@@ -52,14 +89,18 @@ jobs:
       - name: Verify release tag and artifacts
         run: |
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          grep -Fx "version=$GITHUB_REF_NAME" deploy/install.sh
-          grep -Fx "VERSION = \"$GITHUB_REF_NAME\"" deploy/routeros.py
+          grep -Fx "$GITHUB_REF_NAME" VERSION
           VERSION="$GITHUB_REF_NAME" ./build.sh
           python3 -B -m unittest discover -s tests
           python3 -B deploy/kit.py
+          python3 -B deploy/fresh/release.py dist/cacert.pem dist/routeros
+          (cd dist/routeros && sha256sum --check ROUTEROS-SHA256SUMS)
           node tests/assistant.mjs
+          node tests/dashboard_ui.mjs
           ./tests/smoke.sh
           ./tests/multiline.sh
+          ./tests/domain-recovery.sh
+          (cd dist && sha256sum --check BINARIES.SHA256SUMS && sha256sum --check SHA256SUMS)
       - name: Publish multi-platform image
         env:
           GH_TOKEN: ${{ github.token }}
@@ -72,10 +113,12 @@ jobs:
             -t "ghcr.io/$GITHUB_REPOSITORY:sha-$GITHUB_SHA" \
             -t "ghcr.io/$GITHUB_REPOSITORY:latest" --push .
           docker buildx imagetools inspect "ghcr.io/$GITHUB_REPOSITORY:$GITHUB_REF_NAME"
+          docker buildx imagetools inspect "ghcr.io/$GITHUB_REPOSITORY:$GITHUB_REF_NAME" --raw |
+            jq -e '[.manifests[].platform | select(.os=="linux") | .architecture] | sort == ["amd64","arm64"]'
           docker logout ghcr.io
-      - name: Publish Docker archives and checksums
+      - name: Publish RouterOS installers, update manifest, Docker archives and checksums
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag --notes-file RELEASE.md \
-            --title "Xbox Download Proxy $GITHUB_REF_NAME" dist/*.tar dist/SHA256SUMS dist/deploy.html dist/*-kit.zip
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest --notes-file RELEASE.md \
+            --title "Xbox Download Proxy $GITHUB_REF_NAME" dist/*.tar dist/SHA256SUMS dist/deploy.html dist/*-kit.zip dist/routeros/*
